@@ -44,3 +44,35 @@ def test_substrings_inside_other_words_do_not_trigger_tools():
     assert agent_intent('backtest', 'run a backtest')
     assert not agent_intent('risk', 'brisket recipes')
     assert agent_intent('news', 'summarize fundamental news context')
+
+
+@pytest.mark.parametrize('headline,expected_usd', [
+    ('Tell us about Japan', False),
+    ('Join us for the ECB briefing', False),
+    ('US inflation cools in October', True),
+    ('U.S. payrolls beat forecasts', True),
+    ('Treasury yields rise', True),
+    ('USD/JPY steadies', True),
+])
+def test_usd_relevance_ignores_the_pronoun_us(headline, expected_usd):
+    from joefx.news import analyze_headline
+    assert ('USD' in analyze_headline(headline, 'test')['currencies']) is expected_usd
+
+
+def test_rss_redirect_is_reported_as_redirect(monkeypatch):
+    import httpx
+    from joefx import news
+
+    monkeypatch.setattr(news.socket, 'getaddrinfo', lambda *a, **k: [(None, None, None, None, ('93.184.215.14', 443))])
+    transport = httpx.MockTransport(lambda request: httpx.Response(301, headers={'location': 'https://elsewhere.example/'}))
+    real_client = httpx.Client
+    monkeypatch.setattr(news.httpx, 'Client', lambda **kwargs: real_client(transport=transport, **kwargs))
+    with pytest.raises(ValueError, match='redirects are not followed'):
+        news.fetch_provider('ECB')
+
+
+def test_iso_codes_and_pairs_are_recognised():
+    from joefx.news import analyze_headline
+    assert set(analyze_headline('EURUSD slips after data', 't')['currencies']) == {'EUR', 'USD'}
+    assert set(analyze_headline('GBP/JPY volatility jumps', 't')['currencies']) == {'GBP', 'JPY'}
+    assert analyze_headline('Markets are quiet today', 't')['currencies'] == []
