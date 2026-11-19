@@ -60,6 +60,14 @@ The browser subscribes to `GET /api/stream` (Server-Sent Events). The server pus
 
 [`examples/claude_supervisor.py`](examples/claude_supervisor.py) connects Claude to JoeFX's read-only tools through the Anthropic SDK's tool runner. It is opt-in, needs `pip install anthropic` and an `ANTHROPIC_API_KEY`, and has no order authority. See [docs/CLAUDE_API.md](docs/CLAUDE_API.md) for what it adds, costs and limits.
 
+## Optional free model tools
+
+- **Kronos forecasts** (open-weights, MIT): `pip install -r requirements-forecast.txt`, then use the Kronos panel on the Overview. It samples many future paths and has a built-in skill check against a naive "no change" forecast.
+- **Free LLM summaries**: point `JOEFX_LLM_BASE_URL` at FreeLLMAPI or Ollama running on this computer.
+- **Claude Code skills** in `.claude/skills` (Graphify, UI UX Pro Max, SkillSpector's skill-inspector), vetted and pinned. `CLAUDE.md` explains how Claude Code should combine them.
+
+See [docs/FREE_TOOLS.md](docs/FREE_TOOLS.md) for setup and for the tools that were reviewed and rejected.
+
 ## Optional local language model
 
 Ollama is optional and is not installed by this project. If you already run a suitable local model, set `JOEFX_OLLAMA_MODEL` to its installed identifier before starting JoeFX. Ask the agent for an “Ollama summary.” Only the fixed local endpoint `http://127.0.0.1:11434` is used, with bounded input/output and no order authority. Model output is unverified prose and cannot arm a terminal or change risk limits. Check model hardware needs and licence separately. [Ollama API documentation](https://docs.ollama.com/api/generate).
