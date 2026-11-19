@@ -76,3 +76,21 @@ def test_iso_codes_and_pairs_are_recognised():
     assert set(analyze_headline('EURUSD slips after data', 't')['currencies']) == {'EUR', 'USD'}
     assert set(analyze_headline('GBP/JPY volatility jumps', 't')['currencies']) == {'GBP', 'JPY'}
     assert analyze_headline('Markets are quiet today', 't')['currencies'] == []
+
+
+def test_minimum_size_import_can_still_be_replayed(service):
+    from joefx.core import sample_candles
+    from joefx.models import MarketImport
+    rows = '\n'.join(f'{c.time.isoformat()},{c.open},{c.high},{c.low},{c.close},{c.volume}' for c in sample_candles(100))
+    service.market_import(MarketImport(csv='time,open,high,low,close,volume\n' + rows, symbol='EURUSD'))
+    assert service.automation(True)['enabled'] is True
+    step = service.paper_step()
+    assert step['advanced'] is True and step['cursor'] == 52
+
+
+def test_paper_start_cursor_keeps_default_for_normal_datasets():
+    from joefx.service import paper_start_cursor
+    assert paper_start_cursor(600) == 100
+    assert paper_start_cursor(150) == 100
+    assert paper_start_cursor(120) == 70
+    assert paper_start_cursor(100) == 51

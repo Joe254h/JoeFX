@@ -70,10 +70,25 @@ def paper_account(paper):
             'balance':paper['balance'],'equity':paper['equity'],'free_margin':paper['equity'], 'is_demo':True}
 
 
+PAPER_START_BAR=100
+SIGNAL_WARMUP_BARS=51  # strategies need 51 closed bars before their first signal
+
+
+def paper_start_cursor(bar_count):
+    """Start replay at bar 100, but always leave a replayable window.
+
+    Imports accept 100 bars, so a fixed start of 100 left nothing to replay.
+    """
+    if not bar_count:
+        return PAPER_START_BAR
+    return min(PAPER_START_BAR, max(SIGNAL_WARMUP_BARS, bar_count - 50))
+
+
 def paper_reset(equity, market=None):
     symbol = (market or {}).get('symbol','EURUSD')
     spec = (market or {}).get('spec') or reference_spec(symbol).model_dump()
-    return {'starting_cash':equity,'balance':equity,'equity':equity,'cursor':100,'positions':[],
+    cursor = paper_start_cursor(len((market or {}).get('candles') or []))
+    return {'starting_cash':equity,'balance':equity,'equity':equity,'cursor':cursor,'positions':[],
             'trades':[],'equity_curve':[],'day':None,'day_start_equity':equity,'peak_equity':equity,
             'last_decision':None,'symbol':symbol,'spec':deepcopy(spec),'costs':reference_costs(symbol)}
 
