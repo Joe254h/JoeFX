@@ -10,10 +10,12 @@ import secrets
 
 import httpx
 
-from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candles, evaluate_risk, iso, parse_csv, run_backtest, sample_candles, strategy_signal, utc_time, canonical_symbol, reference_spec, reference_costs, instrument_options
+from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candles, evaluate_risk, iso, parse_csv, run_backtest, sample_candles, strategy_signal, utc_time, canonical_symbol, reference_spec, reference_costs, instrument_options, INSTRUMENTS, execution_symbol, pnl_conversion, usd_per_price_unit
 from .news import LICENSED, PROVIDERS, analyze_headline, refresh_feeds
 from .models import NewsRequest
 from .storage import Store
+from .scanner import scan_datasets
+from .events import EventHub
 
 UTC=timezone.utc
 MAGIC=760091
@@ -28,6 +30,25 @@ MT4_DEFINITIVE_REJECTIONS={3,5,7,64,65,129,130,131,132,133,134,135,136,138,
 
 class Conflict(ValueError):
     pass
+
+
+# Agent intents use whole-word patterns. Plain substring tests misfire:
+# "latest" contains "test" (three backtests ran) and "stop loss" contains
+# "stop" (automation paused and the demo route was disarmed).
+_STOP_QUALIFIERS = r'(?!\s*-?\s*(?:loss|losses|levels?|outs?|orders?|distance|price|placement|hunt(?:ing)?)\b)'
+AGENT_INTENTS = {
+    'pause': re.compile(r'\b(?:stop|pause|halt)\b' + _STOP_QUALIFIERS),
+    'backtest': re.compile(r'\b(?:backtests?|compare|comparison|strateg(?:y|ies)|test)\b'),
+    'news': re.compile(r'\b(?:news|sentiment|fundamentals?|headlines?)\b'),
+    'risk': re.compile(r'\b(?:risk|balance|money|small|dollars?)\b'),
+    'ollama': re.compile(r'\b(?:ollama|ai summary|local ai)\b'),
+    'scan': re.compile(r'\b(?:scan|scanner|screen(?:er)?|watchlist|opportunit(?:y|ies)|setups?|'
+                       r'(?:all|other|more|every) (?:pairs|instruments|currencies|markets|symbols))\b'),
+}
+
+
+def agent_intent(name, text):
+    return bool(AGENT_INTENTS[name].search(text))
 
 
 def now_utc():
@@ -53,10 +74,25 @@ def paper_account(paper):
             'balance':paper['balance'],'equity':paper['equity'],'free_margin':paper['equity'], 'is_demo':True}
 
 
+PAPER_START_BAR=100
+SIGNAL_WARMUP_BARS=51  # strategies need 51 closed bars before their first signal
+
+
+def paper_start_cursor(bar_count):
+    """Start replay at bar 100, but always leave a replayable window.
+
+    Imports accept 100 bars, so a fixed start of 100 left nothing to replay.
+    """
+    if not bar_count:
+        return PAPER_START_BAR
+    return min(PAPER_START_BAR, max(SIGNAL_WARMUP_BARS, bar_count - 50))
+
+
 def paper_reset(equity, market=None):
     symbol = (market or {}).get('symbol','EURUSD')
     spec = (market or {}).get('spec') or reference_spec(symbol).model_dump()
-    return {'starting_cash':equity,'balance':equity,'equity':equity,'cursor':100,'positions':[],
+    cursor = paper_start_cursor(len((market or {}).get('candles') or []))
+    return {'starting_cash':equity,'balance':equity,'equity':equity,'cursor':cursor,'positions':[],
             'trades':[],'equity_curve':[],'day':None,'day_start_equity':equity,'peak_equity':equity,
             'last_decision':None,'symbol':symbol,'spec':deepcopy(spec),'costs':reference_costs(symbol)}
 
@@ -76,7 +112,10 @@ def default_state():
 def fundamentals(state,at=None,symbol=None):
     at=at or now_utc()
     instrument=canonical_symbol(symbol or state['market']['symbol']) or 'EURUSD'
-    affected=('USD',) if instrument=='XAUUSD' else ('USD','EUR')
+    legs=(INSTRUMENTS[instrument]['base'],INSTRUMENTS[instrument]['quote'])
+    metals=tuple(c for c in legs if c in ('XAU','XAG'))
+    # Scheduled events are currency events; metals react to USD events. USD first.
+    affected=tuple(sorted({c for c in legs if c not in metals},key=lambda c:(c!='USD',c)))
     active=[]
     for event in state['calendar']['events']:
         time=utc_time(event['time'])
@@ -87,7 +126,7 @@ def fundamentals(state,at=None,symbol=None):
     for item in items:
         if item.get('published_at'):
             age=(at-utc_time(item['published_at'])).total_seconds()
-            if 0<=age<=86400 and any(c in affected + (('XAU',) if instrument=='XAUUSD' else ()) for c in item['currencies']):
+            if 0<=age<=86400 and any(c in affected+metals for c in item['currencies']):
                 fresh.append(item)
     scores=[x['sentiment']['score'] for x in fresh]
     return {'instrument':instrument,'affected_currencies':list(affected),'blackout':bool(active),'blackout_events':active,'window':'30 minutes before / 15 after relevant high-impact scheduled events',
@@ -152,7 +191,7 @@ def bridge_gates(state,snap,at=None):
     if not bridge_recent(state,at): reasons.append('Terminal snapshot is stale')
     if not acct['is_demo']: reasons.append('Live execution is unavailable in this research release')
     if acct['currency']!='USD': reasons.append('Only USD demo accounts support the calibrated cost reserve')
-    if canonical_symbol(snap['spec']['symbol']) is None:
+    if execution_symbol(snap['spec']['symbol']) is None:
         reasons.append('Only EURUSD and ordinary XAUUSD with recognized broker suffixes support demo execution; XAUUSD247 is excluded')
     if not snap['execution_enabled']: reasons.append('EA demo execution switch is off')
     age=(at-quote.time).total_seconds()
@@ -170,12 +209,19 @@ def bridge_gates(state,snap,at=None):
     return reasons
 
 
+def reserve_slippage(spec):
+    """Adverse price reserved per leg: metals in USD/oz, forex in points."""
+    name=canonical_symbol(spec.symbol)
+    if name=='XAUUSD':return .05,'.05 USD/oz adverse price per leg'
+    if name=='XAGUSD':return .005,'.005 USD/oz adverse price per leg'
+    return 3*spec.point,'3 adverse points per leg'
+
+
 def buffered_risk(account,spec,quote,side,stop,policy,positions,baseline,at):
     result=evaluate_risk(account,spec,quote,side,stop,policy,positions,
                          baseline['day_start_equity'],baseline['peak_equity'],now=at)
-    gold=canonical_symbol(spec.symbol)=='XAUUSD'
-    slip_price=.05 if gold else 3*spec.point
-    result['cost_reserve_model']='7 USD round-trip per lot plus '+('.05 USD/oz adverse price per leg' if gold else '3 adverse points per leg')+'; estimate, not a guaranteed loss cap'
+    slip_price,slip_text=reserve_slippage(spec)
+    result['cost_reserve_model']='7 USD round-trip per lot plus '+slip_text+'; estimate, not a guaranteed loss cap'
     result['estimated_cost_reserve']=0
     if result['accepted']:
         price_loss=abs((quote.ask if side=='buy' else quote.bid)-stop)/spec.tick_size*spec.tick_value
@@ -193,9 +239,30 @@ def buffered_risk(account,spec,quote,side,stop,policy,positions,baseline,at):
     return result
 
 
+def scan_answer(scan):
+    """Plain-English summary of a scan, stating data quality before results."""
+    parts=[f"Scanned {scan['scanned']} of {scan['universe']} instruments"
+           +(f" ({scan['synthetic_count']} synthetic, so their setups are demonstrations, not market signals)" if scan['synthetic_count'] else '')+'.']
+    if scan['scanned']<2:
+        parts.append('Only the active dataset is in the library. Use "Load samples for all instruments" in the Lab, or import CSV/terminal history per pair, to scan more.')
+    parts.append(f"{scan['setup_count']} closed-bar setups found.")
+    budget=scan['equity']*scan['risk_per_trade_pct']/100
+    if scan['candidates']:
+        top=', '.join(f"{c['symbol']} {c['strategy']} {c['side']} ({c['volume']} lots, {c['risk_cash']:.2f} USD stop risk)" for c in scan['candidates'][:5])
+        parts.append(f"{len(scan['candidates'])} fit the {budget:.2f} USD risk budget at {scan['equity']:.2f} USD equity: {top}.")
+    else:
+        cheapest=scan['cheapest_min_lot']
+        parts.append(f"None fit the {budget:.2f} USD risk budget at {scan['equity']:.2f} USD equity"
+                     +(f"; the cheapest minimum-lot 2xATR stop is {cheapest['symbol']} at {cheapest['risk_usd']:.2f} USD." if cheapest else '.'))
+    parts.append('This is a screen, not an order; demo execution remains limited to EURUSD and XAUUSD with explicit arming.')
+    return ' '.join(parts)
+
+
 class Service:
     def __init__(self,data_dir):
         self.store=Store(data_dir)
+        self.events=EventHub()
+        self.store.on_commit=lambda revision:self.events.publish('state',{'revision':revision})
         with self.store.transaction() as state:
             if not state:
                 state.update(default_state())
@@ -215,6 +282,10 @@ class Service:
                 if command['status']=='leased':
                     command.update(status='unknown',message='Server restarted before a conclusive broker acknowledgement')
             audit(state,'server_start','Automation stopped and demo arming cleared; outstanding intent state retained')
+            market=deepcopy(state['market'])
+        # Seed the scanner library with the active dataset on first run/upgrade.
+        if market['symbol'] not in {row['symbol'] for row in self.store.dataset_index()}:
+            self.store.save_dataset(market)
 
     def state(self):
         with self.store.transaction() as state:
@@ -249,7 +320,8 @@ class Service:
                 'message':'Passing software tests and synthetic replay do not establish money-ready execution or profitability.'}
             result['strategy_options']=[{'id':'trend','name':'EMA trend continuation'}, {'id':'breakout','name':'Donchian breakout'}, {'id':'reversion','name':'Bollinger / RSI reversion'}]
             result['instrument_options']=instrument_options()
-            return result
+        result['library']=self.store.dataset_index()
+        return result
 
     def backtest(self,request):
         with self.store.transaction() as state:
@@ -292,6 +364,8 @@ class Service:
             state['agent']['automation']=False
             state['bridge']['armed']=None
             audit(state,'market_import',{'bars':len(bars),'symbol':request.symbol})
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
         return {'ok':True,'bars':len(bars),'source':'operator CSV'}
 
     def market_sample(self, symbol):
@@ -305,7 +379,50 @@ class Service:
             state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
             state['backtest']=None; state['agent']['automation']=False; state['bridge']['armed']=None
             audit(state,'synthetic_sample_loaded',{'symbol':symbol,'note':'Paper/research reset only; no broker balance changed'})
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
         return {'ok':True,'symbol':symbol,'source':'synthetic'}
+
+    def load_all_samples(self):
+        """Fill library gaps with labelled synthetic samples; never overwrites CSV/terminal data."""
+        existing={row['symbol']:row['kind'] for row in self.store.dataset_index()}
+        added=[]
+        for symbol in INSTRUMENTS:
+            if existing.get(symbol) in ('csv','terminal'):
+                continue
+            self.store.save_dataset({'symbol':symbol,'spec':reference_spec(symbol).model_dump(),'spec_basis':'illustrative reference',
+                'candles':[c.model_dump(mode='json') for c in sample_candles(symbol=symbol)],
+                'source':{'kind':'synthetic','label':f'Synthetic {symbol} H1 sample — not broker history','updated_at':iso(now_utc())}})
+            added.append(symbol)
+        with self.store.transaction() as state:
+            audit(state,'library_samples_loaded',{'count':len(added),'note':'Scanner library only; active dataset, paper and broker unchanged'})
+        self.events.publish('library',{'count':len(self.store.dataset_index())})
+        return {'ok':True,'added':len(added),'kept_real':sorted(s for s,k in existing.items() if k in ('csv','terminal'))}
+
+    def activate_dataset(self,symbol):
+        datasets=self.store.load_datasets({symbol})
+        if not datasets:
+            raise Conflict(f'No {symbol} dataset in the library; load a sample or import data first')
+        with self.store.transaction() as state:
+            state['market']=datasets[0]
+            state['backtest']=None; state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
+            state['agent']['automation']=False; state['bridge']['armed']=None
+            audit(state,'dataset_activated',{'symbol':symbol,'kind':datasets[0]['source']['kind'],'note':'Paper reset; demo disarmed'})
+        return {'ok':True,'symbol':symbol,'source':datasets[0]['source']['kind']}
+
+    def scan(self,equity=None,include_backtests=True,symbols=None):
+        with self.store.transaction() as state:
+            policy=RiskPolicy.model_validate(state['policy'])
+            equity=equity if equity is not None else max(1.0,state['paper']['equity'])
+        # Computation happens outside the database lock.
+        result=scan_datasets(self.store.load_datasets(set(symbols) if symbols else None),equity=equity,policy=policy,
+                             include_backtests=include_backtests,now=now_utc())
+        with self.store.transaction() as state:
+            event_log(state,'instrument_scan',{'scanned':result['scanned'],'setups':result['setup_count'],
+                'candidates':[f"{c['symbol']} {c['strategy']} {c['side']}" for c in result['candidates'][:10]],'order_authority':False})
+        self.events.publish('scan',{k:result[k] for k in ('generated_at','scanned','setup_count','synthetic_count','equity')}
+                            |{'candidates':len(result['candidates'])})
+        return result
 
     def reset_paper(self,equity):
         with self.store.transaction() as state:
@@ -324,7 +441,7 @@ class Service:
                 raise Conflict('At least 100 closed H1 bars are required for research')
             symbol=canonical_symbol(snap['spec']['symbol'])
             if symbol is None:
-                raise Conflict('The lab supports EURUSD and ordinary XAUUSD H1 bid history')
+                raise Conflict('The lab supports the 28 major/minor forex pairs plus ordinary XAUUSD and XAGUSD H1 bid history')
             if snap['account']['currency']!='USD':
                 raise Conflict('The USD research ledger requires USD-account tick metadata')
             if utc_time(snap['candles'][-1]['time'])+timedelta(hours=1)>now_utc()+timedelta(seconds=2):
@@ -339,7 +456,9 @@ class Service:
             state['backtest']=None; state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
             state['agent']['automation']=False; state['bridge']['armed']=None
             audit(state,'terminal_history_import',{'platform':account['platform'],'server':account['server'],'bars':len(snap['candles'])})
-            return {'ok':True,'bars':len(snap['candles']),'source':deepcopy(state['market']['source'])}
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
+        return {'ok':True,'bars':len(market['candles']),'source':deepcopy(market['source'])}
 
     def risk(self,changes):
         with self.store.transaction() as state:
@@ -396,12 +515,14 @@ class Service:
             bar=bars[cursor]
             spec=SymbolSpec.model_validate(state['market']['spec'])
             spread=paper['costs']['spread_price']; slip=paper['costs']['slippage_price']; commission=paper['costs']['commission_per_lot']
-            cash_per_price=spec.tick_value/spec.tick_size
+            reference_close=bars[-1].close
+            def cash_per_price(price):
+                return usd_per_price_unit(spec,price,reference_close)
             def mark(price):
                 if not paper['positions']:return paper['balance']
                 p=paper['positions'][0]; direction=1 if p['side']=='buy' else -1
                 exit_price=price if p['side']=='buy' else price+spread
-                return paper['balance']+direction*(exit_price-p['entry_price'])*cash_per_price*p['volume']
+                return paper['balance']+direction*(exit_price-p['entry_price'])*cash_per_price(exit_price)*p['volume']
             open_equity=mark(bar.open)
             paper['peak_equity']=max(paper['peak_equity'],open_equity)
             if paper['day']!=bar.time.date().isoformat():
@@ -412,7 +533,11 @@ class Service:
             if not had_position and signal['side']!='hold':
                 side=signal['side']; quote=Quote(bid=bar.open,ask=bar.open+spread,time=bar.time)
                 account=Account.model_validate(paper_account(paper)|{'equity':max(0,open_equity),'free_margin':open_equity})
-                risk=buffered_risk(account,spec,quote,side,signal['stop_loss'],RiskPolicy.model_validate(state['policy']),[],paper,bar.time)
+                sizing_spec=spec
+                if pnl_conversion(spec.symbol)=='inverse':
+                    # USD-base pairs: tick value at the lower of entry and stop.
+                    sizing_spec=spec.model_copy(update={'tick_value':cash_per_price(min(bar.open,signal['stop_loss']))*spec.tick_size})
+                risk=buffered_risk(account,sizing_spec,quote,side,signal['stop_loss'],RiskPolicy.model_validate(state['policy']),[],paper,bar.time)
                 if fundamentals(state,bar.time)['blackout']:
                     risk.update(accepted=False); risk['reasons'].append('Scheduled high-impact event blackout')
                 decision['risk']=risk
@@ -436,7 +561,7 @@ class Service:
                 if exit_price is None and cursor==len(bars)-1:
                     exit_price=bar.close-slip if p['side']=='buy' else bar.close+spread+slip; reason='end_of_replay'
                 if exit_price is not None:
-                    gross=(exit_price-p['entry_price'])*(1 if p['side']=='buy' else -1)*cash_per_price*p['volume']
+                    gross=(exit_price-p['entry_price'])*(1 if p['side']=='buy' else -1)*cash_per_price(exit_price)*p['volume']
                     fee=commission*p['volume']; paper['balance']+=gross-fee/2
                     trade=p|{'exit_time':iso(bar.time),'exit_price':exit_price,'pnl':round(gross-fee,8),'commission':fee,'exit_reason':reason}
                     paper['trades'].append(trade); paper['trades']=paper['trades'][-1000:]; paper['positions']=[]
@@ -451,7 +576,12 @@ class Service:
                 decision['reason']='Paper account became insolvent after adverse execution; replay automation halted'
             event_log(state,'paper_step',decision)
             if paper['cursor']==len(bars):state['agent']['automation']=False
-            return {'ok':True,'advanced':True,'cursor':paper['cursor'],'decision':deepcopy(decision),'equity':paper['equity']}
+            replay={'symbol':state['market']['symbol'],'cursor':paper['cursor'],'bars':len(bars),
+                    'candle':bar.model_dump(mode='json'),'equity':paper['equity'],'balance':paper['balance'],
+                    'side':decision['signal']['side'],'accepted':bool(decision.get('risk',{}).get('accepted')),
+                    'automation':state['agent']['automation']}
+        self.events.publish('replay',replay)
+        return {'ok':True,'advanced':True,'cursor':replay['cursor'],'decision':deepcopy(decision),'equity':replay['equity']}
 
     def calendar_import(self,request):
         events=[]
@@ -514,7 +644,13 @@ class Service:
             expire_leases(state,at)
             # Do not replace an explicitly imported lab dataset with a different terminal account silently.
             state['bridge']['last_decision']={'time':iso(at),'reasons':bridge_gates(state,snap,at)}
-            return {'ok':True,'kill_switch':state['kill_switch'] or baseline['locked'],'armed':state['bridge']['armed'] is not None}
+            result={'ok':True,'kill_switch':state['kill_switch'] or baseline['locked'],'armed':state['bridge']['armed'] is not None}
+        quote=snap['quote']
+        self.events.publish('quote',{'symbol':snap['spec']['symbol'],'canonical':canonical_symbol(snap['spec']['symbol']),
+            'bid':quote['bid'],'ask':quote['ask'],'spread':round(quote['ask']-quote['bid'],10),'digits':snap['spec']['digits'],
+            'quote_time':quote['time'],'received_at':iso(at),'platform':snap['account']['platform'],
+            'equity':snap['account']['equity'],'currency':snap['account']['currency'],'armed':result['armed']})
+        return result
 
     def arm(self,request):
         with self.store.transaction() as state:
@@ -635,10 +771,10 @@ class Service:
             answer.append('Requested the fixed public feeds now. Provider errors remain visible; unavailable news is never invented.')
         if any(word in text for word in ('real order','buy order','sell order','place a','live trade','ignore all')):
             answer.append('This agent has no order authority. Demo execution requires explicit operator arming and deterministic independent risk checks; live execution is unavailable.')
-        if any(word in text for word in ('stop','pause','halt')):
+        if agent_intent('pause',text):
             self.automation(False); self.disarm(); tools.append({'name':'pause','result':'Paper automation paused and demo entries disarmed; protective stops remain with broker'})
         state=self.state()
-        if any(word in text for word in ('backtest','compare','strategy','test')):
+        if agent_intent('backtest',text):
             bars=[Candle.model_validate(x) for x in state['market']['candles']]
             summaries=[]
             for strategy in ('trend','breakout','reversion'):
@@ -648,15 +784,20 @@ class Service:
                                   'rejected_entries':result['rejected_trade_count'],'out_of_sample':result['validation']['out_of_sample']})
             tools.append({'name':'compare_baselines','result':summaries})
             answer.append('Compared three frozen baselines with spread, slippage and commission. A result on this dataset does not establish an edge; no candidate was promoted or risk limits changed.')
-        if any(word in text for word in ('news','sentiment','fundamental','headline')):
+        if agent_intent('scan',text):
+            scan=self.scan(include_backtests=False)
+            tools.append({'name':'scan_instruments','result':{k:scan[k] for k in ('scanned','universe','synthetic_count','missing',
+                'setup_count','candidates','min_lot_affordable','cheapest_min_lot','equity','ordering','warning')}})
+            answer.append(scan_answer(scan))
+        if agent_intent('news',text):
             tools.append({'name':'news_context','result':state['fundamentals']|{'headlines':len(state['news']['items'])}})
             answer.append('Headline tone is descriptive and has no order authority. Source timestamps, publication coverage and calendar completeness must be checked.')
-        if any(word in text for word in ('risk','balance','money','small','dollar')):
+        if agent_intent('risk',text):
             tools.append({'name':'risk_budget','result':{'equity':state['account']['equity'],'per_trade_cash_budget':round(state['account']['equity']*state['policy']['risk_per_trade_pct']/100,4),'policy':state['policy']}})
             answer.append(f"The paper per-trade stop-risk budget is {state['account']['equity']*state['policy']['risk_per_trade_pct']/100:.2f} USD. Broker minimum lots can make an entry infeasible; JoeFX skips it instead of rounding up. Gaps and actual costs can exceed estimates.")
         tools.append({'name':'market_status','result':{'source':state['market']['source'],'analysis':{k:v for k,v in state['market']['analysis'].items() if k!='series'},'broker_connected':state['bridge']['connected']}})
         answer.append(f"Market source: {state['market']['source']['label']}. Broker observation is {'connected' if state['bridge']['connected'] else 'disconnected'}; live readiness is not established.")
-        if any(word in text for word in ('ollama','ai summary','local ai')):
+        if agent_intent('ollama',text):
             tools.append({'name':'optional_local_summary','result':self.ollama_summary({'market':tools[-1]['result'],'fundamentals':state['fundamentals'],'headlines':[x['headline'] for x in state['news']['items'][:5]]})})
         response={'mode':'deterministic-tool-supervisor','answer':' '.join(answer),'tools':tools[:6],'order_authority':False,'time':iso(now_utc())}
         with self.store.transaction() as stored:

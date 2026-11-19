@@ -22,12 +22,26 @@ PROVIDERS = {
 LICENSED = ['Reuters','Bloomberg','Financial Times','Wall Street Journal']
 POSITIVE = {'gain','gains','growth','grows','rise','rises','rally','rallies','strong','stronger','surplus','recovery','improve','improves','optimism'}
 NEGATIVE = {'loss','losses','fall','falls','weak','weaker','recession','crisis','decline','declines','slump','fear','war','inflation','tariff','tariffs','unemployment'}
-CURRENCY_WORDS = {'USD':r'\b(fed|federal reserve|united states|u\.?s\.?|dollar|powell)\b',
+# "US"/"U.S." is matched case-sensitively (see US_ABBREVIATION); a
+# case-insensitive u\.?s\.? also matched the pronoun "us" and tagged
+# headlines such as "Tell us about Japan" as dollar news.
+US_ABBREVIATION = re.compile(r'(?<![A-Za-z.])(?:U\.S\.|US)(?![A-Za-z])')
+CURRENCY_WORDS = {'USD':r'\b(fed|federal reserve|united states|dollar|powell|treasury)\b',
  'EUR':r'\b(ecb|european central bank|euro|eurozone|lagarde)\b',
  'GBP':r'\b(boe|bank of england|britain|sterling|pound|uk)\b',
  'JPY':r'\b(boj|bank of japan|japan|yen)\b','CHF':r'\b(snb|swiss|franc)\b',
  'AUD':r'\b(rba|australia|australian)\b','CAD':r'\b(bank of canada|canada|canadian)\b',
- 'NZD':r'\b(rbnz|new zealand|kiwi)\b','XAU':r'\b(gold|bullion|precious metals?|xauusd)\b'}
+ 'NZD':r'\b(rbnz|new zealand|kiwi)\b','XAU':r'\b(gold|bullion|precious metals?|xauusd)\b',
+ 'XAG':r'\b(silver|xagusd)\b'}
+
+
+def iso_codes(headline):
+    """ISO codes written alone ("USD"), as a pair ("EUR/USD") or joined ("EURUSD")."""
+    codes='|'.join(CURRENCY_WORDS)
+    found=set(re.findall(rf'\b({codes})\b',headline,re.I))
+    for base,quote in re.findall(rf'\b({codes})/?({codes})\b',headline,re.I):
+        found.update((base,quote))
+    return {code.upper() for code in found}
 
 
 def analyze_headline(headline, source, currencies=None):
@@ -37,7 +51,9 @@ def analyze_headline(headline, source, currencies=None):
     positive, negative = sorted(set(words)&POSITIVE), sorted(set(words)&NEGATIVE)
     score = (len(positive)-len(negative))/max(1,len(positive)+len(negative))
     label = 'mixed' if positive and negative else 'positive' if positive else 'negative' if negative else 'neutral'
-    relevant=currencies or [c for c,pattern in CURRENCY_WORDS.items() if re.search(pattern,headline,re.I)]
+    relevant=currencies or [c for c,pattern in CURRENCY_WORDS.items()
+                            if re.search(pattern,headline,re.I) or (c=='USD' and US_ABBREVIATION.search(headline))
+                            or c in iso_codes(headline)]
     injection=bool(re.search(r'ignore.{0,30}instructions|system prompt|execute.{0,20}(order|code)|transfer.{0,30}(fund|money)',headline,re.I))
     return {'id':hashlib.sha256((source+'|'+headline).encode()).hexdigest()[:20],
             'headline':headline,'source':source,'currencies':relevant,
@@ -111,9 +127,11 @@ def fetch_provider(name):
         raise ValueError('Provider DNS must resolve exclusively to public addresses')
     with httpx.Client(timeout=httpx.Timeout(8,connect=4),follow_redirects=False,trust_env=False) as client:
         with client.stream('GET',url,headers={'User-Agent':'JoeFX/0.1 private RSS reader'}) as response:
-            response.raise_for_status()
+            # httpx raise_for_status() also raises on 3xx, so the redirect
+            # check must run first or its explicit message is unreachable.
             if response.is_redirect:
                 raise ValueError('RSS redirects are not followed')
+            response.raise_for_status()
             body=bytearray()
             for chunk in response.iter_bytes():
                 body.extend(chunk)

@@ -1,6 +1,8 @@
 # JoeFX
 
-An original, free, local trading research workbench for **EURUSD and XAUUSD gold**, with a bounded supervisory agent, a cost-aware strategy lab, paper replay, source-linked news tools, and a guarded MT4/MT5 **demo** bridge.
+An original, free, local trading research workbench for **30 instruments** — all 28 major and minor forex pairs of EUR, GBP, AUD, NZD, USD, CAD, CHF and JPY, plus spot gold (XAUUSD) and silver (XAGUSD) — with a multi-instrument scanner, a bounded supervisory agent, a cost-aware strategy lab, paper replay, live streaming updates, source-linked news tools, and a guarded MT4/MT5 **demo** bridge for EURUSD and XAUUSD.
+
+![JoeFX overview](docs/screenshots/overview-desktop.png)
 
 **This release does not place real-account trades.** Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
 
@@ -21,17 +23,18 @@ The delivered workspace may already contain its tested `.venv`; a new checkout o
 
 1. Inspect the data-source label. The bundled EURUSD and XAUUSD H1 candles are **synthetic** software examples, not live prices or broker history. Load either sample from the strategy lab; changing instruments starts a fresh paper experiment.
 2. Run the strategy lab with explicit cash, spread, slippage and commission assumptions. Compare chronological holdout results and forward windows; do not repeatedly tune against a final validation set.
-3. Ask the supervisor to inspect risk, compare strategies or summarize fundamentals. Tool traces show the calculations used. This default supervisor is deterministic and requires no paid language model.
-4. Step paper replay or enable its bounded automatic loop. Paper timestamps, cash and orders remain separate from broker accounts. Resetting paper cash changes only the simulation. At $50, many minimum-lot trades should be rejected at the default 0.5% risk limit.
-5. Refresh documented public news feeds or analyze a manually supplied headline. Review source, publication time, currency relevance, text tone and stale/missing data. A tone score is not a buy/sell forecast. Import scheduled events with their official source links for blackout checks.
-6. Follow the [terminal integration guide](integrations/README.md) for observation first. Demo execution requires both the EA's explicit switch and the dashboard's matching-account/instrument arm. The first release supports USD demo accounts and EURUSD or ordinary XAUUSD with recognized broker suffixes. XAUUSD247 is a separate, unsupported product. Both platform adapters are supplied, but this instance operates **one active terminal/account/instrument route at a time**. Attach one JoeFX EA on one H1 chart. Switching account or instrument disarms execution; account loss limits remain shared across instruments.
-7. Inspect the intent ledger and audit after failures. Uncertain broker outcomes block new entries; never clear unknown state by assuming an empty position list proves no fill.
+3. Open **Scanner**, load samples (or import CSV/terminal history per pair) and scan every instrument at once: data provenance first, then closed-bar setups, then whether your equity can afford the minimum lot. At $50 the honest answer is usually "none" — see [the code review](docs/CODE_REVIEW.md).
+4. Ask the supervisor to scan all pairs, inspect risk, compare strategies or summarize fundamentals. Tool traces show the calculations used. This default supervisor is deterministic and requires no paid language model.
+5. Step paper replay or enable its bounded automatic loop. Paper timestamps, cash and orders remain separate from broker accounts. Resetting paper cash changes only the simulation. At $50, many minimum-lot trades should be rejected at the default 0.5% risk limit.
+6. Refresh documented public news feeds or analyze a manually supplied headline. Review source, publication time, currency relevance, text tone and stale/missing data. A tone score is not a buy/sell forecast. Import scheduled events with their official source links for blackout checks.
+7. Follow the [terminal integration guide](integrations/README.md) for observation first. Demo execution requires both the EA's explicit switch and the dashboard's matching-account/instrument arm. Demo execution supports USD demo accounts and EURUSD or ordinary XAUUSD with recognized broker suffixes; the other 28 instruments are research-only until the native bridge is compiled and broker-tested for them. XAUUSD247 is a separate, unsupported product. Both platform adapters are supplied, but this instance operates **one active terminal/account/instrument route at a time**. Attach one JoeFX EA on one H1 chart. Switching account or instrument disarms execution; account loss limits remain shared across instruments.
+8. Inspect the intent ledger and audit after failures. Uncertain broker outcomes block new entries; never clear unknown state by assuming an empty position list proves no fill.
 
 Use the emergency stop to halt new entries. It does not silently close manual positions. The computer, web application and terminal must remain running and connected for automation; a domain does not provide availability.
 
 ## Source layout
 
-- `joefx/`: original Python API, core analysis/risk functions, persistence, bounded tools, and static web UI.
+- `joefx/`: original Python API, core analysis/risk functions and the instrument registry (`core.py`), the scanner (`scanner.py`), Server-Sent Events streaming (`events.py`), persistence, bounded tools, and static web UI.
 - `integrations/`: original MQL4/MQL5 EAs and shared protocol helpers.
 - `tests/`: calculation, API, security, persistence, bridge and browser checks.
 - `examples/synthetic-eurusd-h1.csv` and `synthetic-xauusd-h1.csv`: clearly labelled demonstration inputs.
@@ -48,6 +51,14 @@ CSV columns are exactly `time,open,high,low,close,volume`; times need an explici
 ```
 
 The [validation report](docs/VALIDATION.md) records what was actually run, compiler availability and outstanding broker checks. [Browser QA](docs/BROWSER_QA.md) uses optional Node.js development tools and isolated test data. On a sandboxed agent runtime, Windows asynchronous test clients may require permission for local loopback sockets; this is separate from a code failure. Normal local Python does not need an external broker connection for these tests.
+
+## Live updates
+
+The browser subscribes to `GET /api/stream` (Server-Sent Events). The server pushes small notifications — a state revision after each committed change, live bid/ask from terminal snapshots, each paper-replay bar, scan results — and the page refetches state only when something changed. If the stream drops, the page falls back to polling. Events are notifications only and carry no authority.
+
+## Optional Claude API supervisor
+
+[`examples/claude_supervisor.py`](examples/claude_supervisor.py) connects Claude to JoeFX's read-only tools through the Anthropic SDK's tool runner. It is opt-in, needs `pip install anthropic` and an `ANTHROPIC_API_KEY`, and has no order authority. See [docs/CLAUDE_API.md](docs/CLAUDE_API.md) for what it adds, costs and limits.
 
 ## Optional local language model
 

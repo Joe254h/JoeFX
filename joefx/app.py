@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import io
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -9,16 +10,18 @@ import time
 from typing import Literal
 import zipfile
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .core import RiskPolicy
-from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, Snapshot
+from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, DatasetRequest, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, ScanRequest, Snapshot
+from .events import stream_events
 from .service import Conflict, Service
 
+logger=logging.getLogger('joefx')
 ROOT=Path(__file__).resolve().parent.parent
 MAX_BODY=2_000_000
 ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
@@ -104,6 +107,24 @@ class LocalSecurity:
         return session,csrf
 
 
+async def automation_tick(service):
+    """One paper-replay tick. Never lets an exception end the loop.
+
+    Previously a failure inside the except-handler itself (for example a
+    locked database while switching automation off) escaped and silently
+    killed the background task until restart, with no log entry.
+    """
+    try:
+        await asyncio.to_thread(service.paper_step,True)
+    except Exception:
+        # A loop failure halts automation rather than being retried blindly.
+        logger.exception('Paper replay step failed; switching paper automation off')
+        try:
+            await asyncio.to_thread(service.automation,False)
+        except Exception:
+            logger.exception('Could not switch paper automation off; will retry next tick')
+
+
 def create_app(data_dir=None,testing=False):
     service=Service(data_dir or os.environ.get('JOEFX_DATA_DIR') or ROOT/'.runtime')
     @asynccontextmanager
@@ -111,13 +132,10 @@ def create_app(data_dir=None,testing=False):
         async def automation_loop():
             while True:
                 await asyncio.sleep(2)
-                try:
-                    await asyncio.to_thread(service.paper_step,True)
-                except Exception:
-                    # A loop failure halts automation rather than being retried blindly.
-                    await asyncio.to_thread(service.automation,False)
+                await automation_tick(service)
         task=None if testing else asyncio.create_task(automation_loop())
         yield
+        service.events.close()  # end open SSE streams so shutdown is not held open
         if task:
             task.cancel()
             with suppress(asyncio.CancelledError):await task
@@ -150,12 +168,27 @@ def create_app(data_dir=None,testing=False):
         return response
     @app.get('/api/state')
     def state():return service.state()
+    @app.get('/api/stream')
+    async def stream(max_events:int=Query(default=0,ge=0,le=10_000)):
+        # Server-Sent Events. The session check in LocalSecurity already ran;
+        # streams end after 30 minutes so EventSource reconnects and rechecks it.
+        queue=service.events.subscribe()
+        hello={'revision':service.store.revision,'subscribers':service.events.subscriber_count,
+               'events':['state','quote','replay','scan','library'],'authority':'notifications only; no commands'}
+        return StreamingResponse(stream_events(service.events,queue,hello,max_events=max_events),
+                                 media_type='text/event-stream',headers={'X-Accel-Buffering':'no'})
     @app.post('/api/backtest')
     def backtest(body:BacktestRequest):return service.backtest(body)
     @app.post('/api/market/import')
     def market_import(body:MarketImport):return service.market_import(body)
     @app.post('/api/market/sample')
     def market_sample(body:MarketSample):return service.market_sample(body.symbol)
+    @app.post('/api/market/sample-all')
+    def market_sample_all():return service.load_all_samples()
+    @app.post('/api/market/activate')
+    def market_activate(body:DatasetRequest):return service.activate_dataset(body.symbol)
+    @app.post('/api/scan')
+    def scan(body:ScanRequest):return service.scan(body.equity,body.include_backtests,body.symbols)
     @app.post('/api/market/use-terminal')
     def use_terminal():return service.use_terminal()
     @app.post('/api/agent/run')

@@ -1,9 +1,9 @@
-import {$,node,text,number,feedback} from './ui.js';
-import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse} from './views.js';
+import {$,node,text,number,money,feedback} from './ui.js';
+import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
 import {priceChart,equityChart} from './charts.js';
 
-let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview';
-const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
+let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
+const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
 
 async function bootstrap() {
   const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
@@ -34,8 +34,8 @@ async function api(path,body,renew=true) {
 async function refresh() {
   const serial=++requestSerial,data=await api('/api/state');
   if(serial!==requestSerial)return;
-  const previous=state?.market.symbol;state=data;
-  renderState(state,range,follow,previous);
+  const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
+  renderState(state,range,follow,previous);renderScanner(state,lastScan);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
   redrawCharts();
 }
@@ -58,7 +58,9 @@ function redrawCharts() {
   requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview')priceChart(state,range,follow);if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
 }
 function showView(key,focus=true) {
-  if(!(key in views))key='overview';activeView=key;
+  if(!(key in views))key='overview';
+  if(key!==activeView)$('#feedback').hidden=true; // a result belongs to the view that produced it
+  activeView=key;
   for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
   for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
   text('page-title',views[key][0]);text('page-description',views[key][1]);text('breadcrumb',key==='overview'?'Overview':views[key][0]);
@@ -79,7 +81,7 @@ function form(id,handler) {const element=document.getElementById(id);element.add
 form('sample-form',(element,button)=>perform(button,()=>api('/api/market/sample',{symbol:$('#sample-symbol').value}),'Synthetic sample loaded. Paper experiment reset and demo execution disarmed.'));
 form('backtest-form',(element,button)=>perform(button,()=>{
   const data={strategy:$('#strategy').value,symbol:state.market.symbol,starting_cash:Number($('#lab-cash').value),commission_per_lot:Number($('#lab-commission').value),risk_pct:Number($('#lab-risk').value)};
-  if(state.market.symbol==='XAUUSD'){data.spread_price=Number($('#lab-spread').value);data.slippage_price=Number($('#lab-slippage').value);}
+  if(instrumentOption(state,state.market.symbol)?.cost_basis==='price'){data.spread_price=Number($('#lab-spread').value);data.slippage_price=Number($('#lab-slippage').value);}
   else{data.spread_pips=Number($('#lab-spread').value);data.slippage_pips=Number($('#lab-slippage').value);}
   return api('/api/backtest',data);
 },result=>`Backtest completed: ${result.trade_count} realized trades, ${result.rejected_trade_count} skipped entries.${result.paper_experiment_reset?' Candidate changed; paper experiment reset.':''} Results do not establish an edge.`));
@@ -119,6 +121,16 @@ form('calendar-form',(element,button)=>perform(button,()=>{
   return api('/api/calendar/import',{events});
 },result=>`${result.count} scheduled events imported. Coverage remains unverified; actual and consensus values must use comparable units.`));
 
+form('scan-form',(element,button)=>perform(button,async()=>{
+  lastScan=await api('/api/scan',{equity:Number($('#scan-equity').value),include_backtests:$('#scan-backtests').checked});return lastScan;
+},result=>`Scanned ${result.scanned} instruments: ${result.setup_count} setups, ${result.candidates.length} within the risk budget. A screen, not an order.`));
+$('#scan-load-samples').addEventListener('click',()=>perform($('#scan-load-samples'),()=>api('/api/market/sample-all',{}),
+  result=>`${result.added} synthetic samples stored in the scanner library${result.kept_real.length?`; kept your real data for ${result.kept_real.join(', ')}`:''}. The active lab dataset is unchanged.`));
+$('#scan-board').addEventListener('click',event=>{
+  const button=event.target.closest('[data-activate]');if(!button)return;
+  perform(button,async()=>{const result=await api('/api/market/activate',{symbol:button.dataset.activate});location.hash='lab';showView('lab');return result;},
+    result=>`${result.symbol} (${result.source}) is now the lab dataset. Paper experiment reset; demo execution disarmed.`);
+});
 for(const button of document.querySelectorAll('[data-prompt]'))button.addEventListener('click',()=>{$('#agent-message').value=button.dataset.prompt;$('#agent-message').focus();});
 form('agent-form',(element,button)=>perform(button,async()=>{
   const message=$('#agent-message').value,result=await api('/api/agent/run',{message});renderAgentResponse(result,message);return result;
@@ -161,14 +173,56 @@ for(const link of document.querySelectorAll('a[download]'))link.addEventListener
   finally{link.removeAttribute('aria-busy');}
 });
 
+// ---- Live data stream (Server-Sent Events) --------------------------------
+// The server pushes small notifications; the UI refetches /api/state only when
+// a 'state' event says something changed. Polling is the fallback when the
+// stream is down. Stream events are notifications only and carry no authority.
+let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
+function setLive(live,label) {
+  streamLive=live;const element=$('#stream-status');if(!element)return;
+  element.dataset.live=String(live);text('stream-status-text',label||(live?'Live':'Polling'));
+}
+function scheduleRefresh() {
+  if(refreshTimer)return;
+  refreshTimer=setTimeout(()=>{refreshTimer=null;if(!actionBusy&&!document.hidden)refresh().catch(()=>{});},350);
+}
+function tick(id,value){const element=document.getElementById(id);if(!element)return;element.textContent=value;element.classList.remove('flash');void element.offsetWidth;element.classList.add('flash');}
+function onQuote(event) {
+  const q=JSON.parse(event.data).data,digits=q.digits??5;
+  tick('live-quote-symbol',q.symbol);tick('live-quote-bid',number(q.bid,digits));tick('live-quote-ask',number(q.ask,digits));
+  text('live-quote-meta',`${q.platform} · spread ${number(q.spread,digits)} · ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
+  $('#live-quote')?.removeAttribute('data-empty');
+}
+function onReplay(event) {
+  const r=JSON.parse(event.data).data;
+  text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars} · equity ${money(r.equity)}${r.side!=='hold'?` · ${r.side.toUpperCase()} setup${r.accepted?' taken':' skipped'}`:''}`);
+}
+function openStream() {
+  if(!('EventSource' in window))return;
+  stream?.close();stream=new EventSource('/api/stream');
+  stream.addEventListener('hello',()=>{setLive(true);scheduleRefresh();});
+  stream.addEventListener('state',scheduleRefresh);
+  stream.addEventListener('library',scheduleRefresh);
+  stream.addEventListener('quote',onQuote);
+  stream.addEventListener('replay',onReplay);
+  stream.addEventListener('scan',event=>{const s=JSON.parse(event.data).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);});
+  stream.onerror=()=>{
+    setLive(false,'Reconnecting');
+    // CLOSED usually means the session expired (401): renew it, then reopen.
+    if(stream.readyState===EventSource.CLOSED)setTimeout(()=>bootstrap().then(openStream).catch(()=>setLive(false,'Polling')),3000);
+  };
+}
+
 async function connect() {
-  try{await bootstrap();await refresh();}
+  try{await bootstrap();await refresh();openStream();}
   catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
 }
 $('#retry').addEventListener('click',()=>connect());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy)refresh().catch(()=>{});});
 setInterval(()=>{
   if(document.hidden||actionBusy||!state)return;
+  // While streaming, only a slow safety refresh; otherwise poll every 4 s.
+  if(streamLive&&Date.now()-lastRefreshAt<60000)return;
   refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});
 },4000);
 connect();
