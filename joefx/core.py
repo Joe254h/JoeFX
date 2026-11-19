@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 UTC = timezone.utc
 STRATEGIES = ("trend", "breakout", "reversion")
 MAX_BARS = 20_000
+WARMUP_BARS = 51  # closed bars needed before the first strategy signal
 
 
 def utc_time(value):
@@ -629,7 +630,7 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
                   spread=spread, slip=slip, commission=commission_per_lot, risk_pct=risk_pct, spec=spec)
     result = _simulate(**kwargs)
     split = max(60, int(len(candles) * .7))
-    insample = _simulate(**kwargs, start=51, end=split)
+    insample = _simulate(**kwargs, start=WARMUP_BARS, end=split)
     holdout = _simulate(**kwargs, start=split)
     windows = []
     # No fitting/optimization occurs. Each forward segment starts flat with
@@ -644,7 +645,10 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
                        {"start": iso(candles[a].time), "end": iso(candles[b - 1].time), "bars": b - a})
     validation = {
         "method": "Chronological 70/30 holdout plus three non-overlapping forward reporting windows; fixed parameters, no tuning",
-        "in_sample": {k: v for k, v in insample.items() if k not in ("trades", "equity_curve")} | {"bars": split},
+        # Simulated bars only; the first 51 bars are indicator warm-up, matching
+        # how out_of_sample and walk_forward windows count their bars.
+        "in_sample": {k: v for k, v in insample.items() if k not in ("trades", "equity_curve")}
+                     | {"bars": split - WARMUP_BARS, "warmup_bars": WARMUP_BARS},
         "out_of_sample": {k: v for k, v in holdout.items() if k not in ("trades", "equity_curve")} | {"bars": len(candles) - split},
         "walk_forward": windows,
         "warning": "Not independent out-of-sample evidence if you selected parameters after viewing this dataset. Synthetic data cannot validate an edge.",

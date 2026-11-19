@@ -132,3 +132,11 @@ def test_automation_tick_survives_a_failing_shutdown():
     asyncio.run(automation_tick(Broken()))  # must not raise
     asyncio.run(automation_tick(Broken()))
     assert Broken.calls == 2
+
+
+def test_validation_bar_counts_cover_the_simulated_bars_exactly():
+    from joefx.core import WARMUP_BARS, run_backtest, sample_candles
+    validation = run_backtest(sample_candles(600))['validation']
+    simulated = validation['in_sample']['bars'] + validation['out_of_sample']['bars']
+    assert simulated == 600 - WARMUP_BARS
+    assert validation['in_sample']['warmup_bars'] == WARMUP_BARS
