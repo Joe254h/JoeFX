@@ -114,3 +114,21 @@ def test_read_only_state_poll_does_not_rewrite_the_database(service, monkeypatch
     service.disarm()  # a real mutation (audit entry) still persists
     assert len(writes) == 1
 
+
+def test_automation_tick_survives_a_failing_shutdown():
+    import asyncio
+    from joefx.app import automation_tick
+
+    class Broken:
+        calls = 0
+
+        def paper_step(self, automatic):
+            raise RuntimeError('step failed')
+
+        def automation(self, enabled):
+            Broken.calls += 1
+            raise RuntimeError('database is locked')
+
+    asyncio.run(automation_tick(Broken()))  # must not raise
+    asyncio.run(automation_tick(Broken()))
+    assert Broken.calls == 2

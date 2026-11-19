@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import io
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -19,6 +20,7 @@ from .core import RiskPolicy
 from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, Snapshot
 from .service import Conflict, Service
 
+logger=logging.getLogger('joefx')
 ROOT=Path(__file__).resolve().parent.parent
 MAX_BODY=2_000_000
 ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
@@ -104,6 +106,24 @@ class LocalSecurity:
         return session,csrf
 
 
+async def automation_tick(service):
+    """One paper-replay tick. Never lets an exception end the loop.
+
+    Previously a failure inside the except-handler itself (for example a
+    locked database while switching automation off) escaped and silently
+    killed the background task until restart, with no log entry.
+    """
+    try:
+        await asyncio.to_thread(service.paper_step,True)
+    except Exception:
+        # A loop failure halts automation rather than being retried blindly.
+        logger.exception('Paper replay step failed; switching paper automation off')
+        try:
+            await asyncio.to_thread(service.automation,False)
+        except Exception:
+            logger.exception('Could not switch paper automation off; will retry next tick')
+
+
 def create_app(data_dir=None,testing=False):
     service=Service(data_dir or os.environ.get('JOEFX_DATA_DIR') or ROOT/'.runtime')
     @asynccontextmanager
@@ -111,11 +131,7 @@ def create_app(data_dir=None,testing=False):
         async def automation_loop():
             while True:
                 await asyncio.sleep(2)
-                try:
-                    await asyncio.to_thread(service.paper_step,True)
-                except Exception:
-                    # A loop failure halts automation rather than being retried blindly.
-                    await asyncio.to_thread(service.automation,False)
+                await automation_tick(service)
         task=None if testing else asyncio.create_task(automation_loop())
         yield
         if task:
