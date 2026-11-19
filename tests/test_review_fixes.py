@@ -94,3 +94,23 @@ def test_paper_start_cursor_keeps_default_for_normal_datasets():
     assert paper_start_cursor(150) == 100
     assert paper_start_cursor(120) == 70
     assert paper_start_cursor(100) == 51
+
+
+def test_read_only_state_poll_does_not_rewrite_the_database(service, monkeypatch):
+    import sqlite3
+    from joefx import storage
+    writes = []
+    real_connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        db = real_connect(*args, **kwargs)
+        db.set_trace_callback(lambda sql: writes.append(sql) if sql.startswith('INSERT') else None)
+        return db
+
+    monkeypatch.setattr(storage.sqlite3, 'connect', traced)
+    for _ in range(3):
+        service.state()
+    assert writes == []
+    service.disarm()  # a real mutation (audit entry) still persists
+    assert len(writes) == 1
+
