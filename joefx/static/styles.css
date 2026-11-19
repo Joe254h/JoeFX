@@ -52,6 +52,7 @@
 body { margin: 0; background: var(--canvas); color: var(--ink); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
+button, a, input, select, textarea, summary { transition: color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease, text-decoration-color .15s ease; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
@@ -77,6 +78,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; line-he
 .push-right { margin-left: auto; }
 .full-span { grid-column: 1 / -1; }
 .full-span p { margin-bottom: 14px; }
+
+/* Announced to screen readers, not shown. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 .skip-link { position: fixed; left: 16px; top: -100px; padding: 10px 14px; background: var(--ink); color: #fff; z-index: 100; }
 .skip-link:focus { top: 12px; }

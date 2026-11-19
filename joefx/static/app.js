@@ -179,8 +179,10 @@ for(const link of document.querySelectorAll('a[download]'))link.addEventListener
 // stream is down. Stream events are notifications only and carry no authority.
 let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
 function setLive(live,label) {
-  streamLive=live;const element=$('#stream-status');if(!element)return;
-  element.dataset.live=String(live);text('stream-status-text',label||(live?'Live':'Polling'));
+  const next=label||(live?'Live':'Polling'),element=$('#stream-status');streamLive=live;if(!element)return;
+  element.dataset.live=String(live);
+  // role=status announces each change once; skip identical updates so screen readers are not spammed.
+  if($('#stream-status-text').textContent!==next)text('stream-status-text',next);
 }
 function scheduleRefresh() {
   if(refreshTimer)return;
