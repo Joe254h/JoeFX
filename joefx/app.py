@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .core import RiskPolicy
-from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, Snapshot
+from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, DatasetRequest, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, ScanRequest, Snapshot
 from .service import Conflict, Service
 
 logger=logging.getLogger('joefx')
@@ -172,6 +172,12 @@ def create_app(data_dir=None,testing=False):
     def market_import(body:MarketImport):return service.market_import(body)
     @app.post('/api/market/sample')
     def market_sample(body:MarketSample):return service.market_sample(body.symbol)
+    @app.post('/api/market/sample-all')
+    def market_sample_all():return service.load_all_samples()
+    @app.post('/api/market/activate')
+    def market_activate(body:DatasetRequest):return service.activate_dataset(body.symbol)
+    @app.post('/api/scan')
+    def scan(body:ScanRequest):return service.scan(body.equity,body.include_backtests,body.symbols)
     @app.post('/api/market/use-terminal')
     def use_terminal():return service.use_terminal()
     @app.post('/api/agent/run')

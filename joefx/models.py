@@ -45,6 +45,16 @@ class MarketSample(FiniteModel):
     symbol: ResearchSymbol
 
 
+class ScanRequest(FiniteModel):
+    equity: float | None = Field(default=None, ge=1, le=100_000_000)
+    include_backtests: StrictBool = True
+    symbols: list[ResearchSymbol] | None = Field(default=None, max_length=40)
+
+
+class DatasetRequest(FiniteModel):
+    symbol: ResearchSymbol
+
+
 class AgentRequest(FiniteModel):
     message: str = Field(min_length=1, max_length=2000)
 

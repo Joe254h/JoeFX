@@ -16,6 +16,11 @@ class Store:
         try:
             with db:
                 db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
+                # One research dataset per canonical instrument for the scanner.
+                # Kept out of the state blob so polls do not carry 30 datasets.
+                db.execute('CREATE TABLE IF NOT EXISTS datasets (symbol TEXT PRIMARY KEY, kind TEXT NOT NULL, '
+                           'label TEXT NOT NULL, bars INTEGER NOT NULL, last_time TEXT NOT NULL, '
+                           'updated_at TEXT NOT NULL, payload TEXT NOT NULL)')
             db.execute('PRAGMA journal_mode=WAL')
         finally:
             db.close()
@@ -28,6 +33,37 @@ class Store:
         self.bridge_key = key_path.read_text(encoding='ascii').strip()
         if len(self.bridge_key) < 32:
             raise RuntimeError('Invalid bridge key file; refuse startup rather than weaken authentication')
+
+    def save_dataset(self, market):
+        """Upsert a market dataset ({symbol, spec, spec_basis, candles, source})."""
+        source = market['source']
+        row = (market['symbol'], source['kind'], source['label'][:200], len(market['candles']),
+               market['candles'][-1]['time'], source.get('updated_at', ''),
+               json.dumps(market, allow_nan=False, separators=(',', ':')))
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            with db:
+                db.execute('INSERT INTO datasets(symbol,kind,label,bars,last_time,updated_at,payload) VALUES(?,?,?,?,?,?,?) '
+                           'ON CONFLICT(symbol) DO UPDATE SET kind=excluded.kind,label=excluded.label,bars=excluded.bars,'
+                           'last_time=excluded.last_time,updated_at=excluded.updated_at,payload=excluded.payload', row)
+        finally:
+            db.close()
+
+    def dataset_index(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            rows = db.execute('SELECT symbol,kind,label,bars,last_time,updated_at FROM datasets ORDER BY symbol').fetchall()
+        finally:
+            db.close()
+        return [dict(zip(('symbol', 'kind', 'label', 'bars', 'last_time', 'updated_at'), row)) for row in rows]
+
+    def load_datasets(self, symbols=None):
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            rows = db.execute('SELECT symbol,payload FROM datasets ORDER BY symbol').fetchall()
+        finally:
+            db.close()
+        return [json.loads(payload) for symbol, payload in rows if symbols is None or symbol in symbols]
 
     @contextmanager
     def transaction(self):

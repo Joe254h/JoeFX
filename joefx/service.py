@@ -14,6 +14,7 @@ from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candle
 from .news import LICENSED, PROVIDERS, analyze_headline, refresh_feeds
 from .models import NewsRequest
 from .storage import Store
+from .scanner import scan_datasets
 
 UTC=timezone.utc
 MAGIC=760091
@@ -40,6 +41,8 @@ AGENT_INTENTS = {
     'news': re.compile(r'\b(?:news|sentiment|fundamentals?|headlines?)\b'),
     'risk': re.compile(r'\b(?:risk|balance|money|small|dollars?)\b'),
     'ollama': re.compile(r'\b(?:ollama|ai summary|local ai)\b'),
+    'scan': re.compile(r'\b(?:scan|scanner|screen(?:er)?|watchlist|opportunit(?:y|ies)|setups?|'
+                       r'(?:all|other|more|every) (?:pairs|instruments|currencies|markets|symbols))\b'),
 }
 
 
@@ -235,6 +238,25 @@ def buffered_risk(account,spec,quote,side,stop,policy,positions,baseline,at):
     return result
 
 
+def scan_answer(scan):
+    """Plain-English summary of a scan, stating data quality before results."""
+    parts=[f"Scanned {scan['scanned']} of {scan['universe']} instruments"
+           +(f" ({scan['synthetic_count']} synthetic, so their setups are demonstrations, not market signals)" if scan['synthetic_count'] else '')+'.']
+    if scan['scanned']<2:
+        parts.append('Only the active dataset is in the library. Use "Load samples for all instruments" in the Lab, or import CSV/terminal history per pair, to scan more.')
+    parts.append(f"{scan['setup_count']} closed-bar setups found.")
+    budget=scan['equity']*scan['risk_per_trade_pct']/100
+    if scan['candidates']:
+        top=', '.join(f"{c['symbol']} {c['strategy']} {c['side']} ({c['volume']} lots, {c['risk_cash']:.2f} USD stop risk)" for c in scan['candidates'][:5])
+        parts.append(f"{len(scan['candidates'])} fit the {budget:.2f} USD risk budget at {scan['equity']:.2f} USD equity: {top}.")
+    else:
+        cheapest=scan['cheapest_min_lot']
+        parts.append(f"None fit the {budget:.2f} USD risk budget at {scan['equity']:.2f} USD equity"
+                     +(f"; the cheapest minimum-lot 2xATR stop is {cheapest['symbol']} at {cheapest['risk_usd']:.2f} USD." if cheapest else '.'))
+    parts.append('This is a screen, not an order; demo execution remains limited to EURUSD and XAUUSD with explicit arming.')
+    return ' '.join(parts)
+
+
 class Service:
     def __init__(self,data_dir):
         self.store=Store(data_dir)
@@ -257,6 +279,10 @@ class Service:
                 if command['status']=='leased':
                     command.update(status='unknown',message='Server restarted before a conclusive broker acknowledgement')
             audit(state,'server_start','Automation stopped and demo arming cleared; outstanding intent state retained')
+            market=deepcopy(state['market'])
+        # Seed the scanner library with the active dataset on first run/upgrade.
+        if market['symbol'] not in {row['symbol'] for row in self.store.dataset_index()}:
+            self.store.save_dataset(market)
 
     def state(self):
         with self.store.transaction() as state:
@@ -291,7 +317,8 @@ class Service:
                 'message':'Passing software tests and synthetic replay do not establish money-ready execution or profitability.'}
             result['strategy_options']=[{'id':'trend','name':'EMA trend continuation'}, {'id':'breakout','name':'Donchian breakout'}, {'id':'reversion','name':'Bollinger / RSI reversion'}]
             result['instrument_options']=instrument_options()
-            return result
+        result['library']=self.store.dataset_index()
+        return result
 
     def backtest(self,request):
         with self.store.transaction() as state:
@@ -334,6 +361,8 @@ class Service:
             state['agent']['automation']=False
             state['bridge']['armed']=None
             audit(state,'market_import',{'bars':len(bars),'symbol':request.symbol})
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
         return {'ok':True,'bars':len(bars),'source':'operator CSV'}
 
     def market_sample(self, symbol):
@@ -347,7 +376,47 @@ class Service:
             state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
             state['backtest']=None; state['agent']['automation']=False; state['bridge']['armed']=None
             audit(state,'synthetic_sample_loaded',{'symbol':symbol,'note':'Paper/research reset only; no broker balance changed'})
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
         return {'ok':True,'symbol':symbol,'source':'synthetic'}
+
+    def load_all_samples(self):
+        """Fill library gaps with labelled synthetic samples; never overwrites CSV/terminal data."""
+        existing={row['symbol']:row['kind'] for row in self.store.dataset_index()}
+        added=[]
+        for symbol in INSTRUMENTS:
+            if existing.get(symbol) in ('csv','terminal'):
+                continue
+            self.store.save_dataset({'symbol':symbol,'spec':reference_spec(symbol).model_dump(),'spec_basis':'illustrative reference',
+                'candles':[c.model_dump(mode='json') for c in sample_candles(symbol=symbol)],
+                'source':{'kind':'synthetic','label':f'Synthetic {symbol} H1 sample — not broker history','updated_at':iso(now_utc())}})
+            added.append(symbol)
+        with self.store.transaction() as state:
+            audit(state,'library_samples_loaded',{'count':len(added),'note':'Scanner library only; active dataset, paper and broker unchanged'})
+        return {'ok':True,'added':len(added),'kept_real':sorted(s for s,k in existing.items() if k in ('csv','terminal'))}
+
+    def activate_dataset(self,symbol):
+        datasets=self.store.load_datasets({symbol})
+        if not datasets:
+            raise Conflict(f'No {symbol} dataset in the library; load a sample or import data first')
+        with self.store.transaction() as state:
+            state['market']=datasets[0]
+            state['backtest']=None; state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
+            state['agent']['automation']=False; state['bridge']['armed']=None
+            audit(state,'dataset_activated',{'symbol':symbol,'kind':datasets[0]['source']['kind'],'note':'Paper reset; demo disarmed'})
+        return {'ok':True,'symbol':symbol,'source':datasets[0]['source']['kind']}
+
+    def scan(self,equity=None,include_backtests=True,symbols=None):
+        with self.store.transaction() as state:
+            policy=RiskPolicy.model_validate(state['policy'])
+            equity=equity if equity is not None else max(1.0,state['paper']['equity'])
+        # Computation happens outside the database lock.
+        result=scan_datasets(self.store.load_datasets(set(symbols) if symbols else None),equity=equity,policy=policy,
+                             include_backtests=include_backtests,now=now_utc())
+        with self.store.transaction() as state:
+            event_log(state,'instrument_scan',{'scanned':result['scanned'],'setups':result['setup_count'],
+                'candidates':[f"{c['symbol']} {c['strategy']} {c['side']}" for c in result['candidates'][:10]],'order_authority':False})
+        return result
 
     def reset_paper(self,equity):
         with self.store.transaction() as state:
@@ -366,7 +435,7 @@ class Service:
                 raise Conflict('At least 100 closed H1 bars are required for research')
             symbol=canonical_symbol(snap['spec']['symbol'])
             if symbol is None:
-                raise Conflict('The lab supports EURUSD and ordinary XAUUSD H1 bid history')
+                raise Conflict('The lab supports the 28 major/minor forex pairs plus ordinary XAUUSD and XAGUSD H1 bid history')
             if snap['account']['currency']!='USD':
                 raise Conflict('The USD research ledger requires USD-account tick metadata')
             if utc_time(snap['candles'][-1]['time'])+timedelta(hours=1)>now_utc()+timedelta(seconds=2):
@@ -381,7 +450,9 @@ class Service:
             state['backtest']=None; state['paper']=paper_reset(state['paper']['starting_cash'],state['market'])
             state['agent']['automation']=False; state['bridge']['armed']=None
             audit(state,'terminal_history_import',{'platform':account['platform'],'server':account['server'],'bars':len(snap['candles'])})
-            return {'ok':True,'bars':len(snap['candles']),'source':deepcopy(state['market']['source'])}
+            market=deepcopy(state['market'])
+        self.store.save_dataset(market)
+        return {'ok':True,'bars':len(market['candles']),'source':deepcopy(market['source'])}
 
     def risk(self,changes):
         with self.store.transaction() as state:
@@ -696,6 +767,11 @@ class Service:
                                   'rejected_entries':result['rejected_trade_count'],'out_of_sample':result['validation']['out_of_sample']})
             tools.append({'name':'compare_baselines','result':summaries})
             answer.append('Compared three frozen baselines with spread, slippage and commission. A result on this dataset does not establish an edge; no candidate was promoted or risk limits changed.')
+        if agent_intent('scan',text):
+            scan=self.scan(include_backtests=False)
+            tools.append({'name':'scan_instruments','result':{k:scan[k] for k in ('scanned','universe','synthetic_count','missing',
+                'setup_count','candidates','min_lot_affordable','cheapest_min_lot','equity','ordering','warning')}})
+            answer.append(scan_answer(scan))
         if agent_intent('news',text):
             tools.append({'name':'news_context','result':state['fundamentals']|{'headlines':len(state['news']['items'])}})
             answer.append('Headline tone is descriptive and has no order authority. Source timestamps, publication coverage and calendar completeness must be checked.')
