@@ -1,16 +1,26 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, StrictBool, field_validator, model_validator
+from pydantic import AfterValidator, Field, StrictBool, field_validator, model_validator
 
-from .core import Account, Candle, FiniteModel, Quote, SymbolSpec, utc_time, canonical_symbol
+from .core import INSTRUMENTS, Account, Candle, FiniteModel, Quote, SymbolSpec, utc_time, canonical_symbol
+
+
+def _registry_symbol(value: str) -> str:
+    if value not in INSTRUMENTS:
+        raise ValueError(f'symbol must be one of the {len(INSTRUMENTS)} canonical registry instruments')
+    return value
+
+
+# A canonical research symbol such as EURUSD, USDJPY, GBPAUD or XAGUSD.
+ResearchSymbol = Annotated[str, AfterValidator(_registry_symbol)]
 
 
 class BacktestRequest(FiniteModel):
     strategy: Literal['trend','breakout','reversion'] = 'trend'
     starting_cash: float = Field(default=50, ge=1, le=100_000_000)
-    symbol: Literal['EURUSD','XAUUSD'] | None = None
+    symbol: ResearchSymbol | None = None
     spread_pips: float | None = Field(default=None, ge=0, le=50)
     slippage_pips: float | None = Field(default=None, ge=0, le=50)
     spread_price: float | None = Field(default=None, ge=0, le=100)
@@ -21,7 +31,7 @@ class BacktestRequest(FiniteModel):
 
 class MarketImport(FiniteModel):
     csv: str = Field(min_length=1, max_length=1_800_000)
-    symbol: Literal['EURUSD','XAUUSD'] = 'EURUSD'
+    symbol: ResearchSymbol = 'EURUSD'
     spec: SymbolSpec | None = None
 
     @model_validator(mode='after')
@@ -32,7 +42,7 @@ class MarketImport(FiniteModel):
 
 
 class MarketSample(FiniteModel):
-    symbol: Literal['EURUSD','XAUUSD']
+    symbol: ResearchSymbol
 
 
 class AgentRequest(FiniteModel):
@@ -42,7 +52,7 @@ class AgentRequest(FiniteModel):
 class NewsRequest(FiniteModel):
     headline: str = Field(min_length=3, max_length=500)
     source: str = Field(min_length=1, max_length=100)
-    currencies: list[Literal['USD','EUR','GBP','JPY','CHF','AUD','CAD','NZD','XAU']] | None = None
+    currencies: list[Literal['USD','EUR','GBP','JPY','CHF','AUD','CAD','NZD','XAU','XAG']] | None = None
 
 
 class PaperReset(FiniteModel):

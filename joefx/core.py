@@ -12,6 +12,7 @@ import math
 import random
 import re
 import statistics
+import zlib
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_FLOOR
 from typing import Literal
@@ -74,6 +75,9 @@ class SymbolSpec(FiniteModel):
     point: float = Field(ge=1e-12, le=1e9)
     margin_per_lot: float = Field(gt=0, le=1e12)
     tick_value_currency: str = "ACCOUNT"
+    # Units of base currency (or ounces) per lot. Optional: terminals do not
+    # send it; research uses it to convert USD-base pairs' P/L at each price.
+    contract_size: float | None = Field(default=None, gt=0, le=1e12)
 
     @model_validator(mode="after")
     def valid_sizes(self):
@@ -116,45 +120,149 @@ class RiskPolicy(FiniteModel):
     max_positions: int = Field(default=1, ge=1, le=10)
     max_quote_age_seconds: int = Field(default=15, ge=1, le=60)
     max_total_risk_pct: float = Field(default=1, gt=0, le=5)
+    silver_max_spread_price: float = Field(default=.06, gt=0, le=5)
+
+
+# ---------------------------------------------------------------------------
+# Instrument registry
+#
+# All 28 pairs of the eight major currencies plus spot gold and silver. The
+# reference prices, spreads and margins are ILLUSTRATIVE research inputs, not
+# broker quotes; an imported terminal contract always takes precedence.
+# ---------------------------------------------------------------------------
+MAJOR_CURRENCIES = ('EUR', 'GBP', 'AUD', 'NZD', 'USD', 'CAD', 'CHF', 'JPY')  # market quoting priority
+CURRENCY_NAMES = {'EUR': 'Euro', 'GBP': 'British pound', 'AUD': 'Australian dollar', 'NZD': 'New Zealand dollar',
+                  'USD': 'US dollar', 'CAD': 'Canadian dollar', 'CHF': 'Swiss franc', 'JPY': 'Japanese yen',
+                  'XAU': 'Gold', 'XAG': 'Silver'}
+# USD value of one unit, used only to derive reference prices, tick values and margin.
+REFERENCE_USD_RATE = {'EUR': 1.10, 'GBP': 1.27, 'AUD': .66, 'NZD': .60, 'USD': 1.0,
+                      'CAD': 1 / 1.36, 'CHF': 1 / .88, 'JPY': 1 / 150}
+REFERENCE_LEVERAGE = 200
+# Illustrative typical spreads in pips; anything above the 25-point policy cap
+# (2.5 pips) is gated, which is the honest outcome for wide crosses.
+REFERENCE_SPREAD_PIPS = {'EURUSD': 1.2, 'GBPUSD': 1.4, 'USDJPY': 1.3, 'AUDUSD': 1.3, 'NZDUSD': 1.6,
+                         'USDCAD': 1.6, 'USDCHF': 1.6, 'EURGBP': 1.5, 'EURJPY': 1.8, 'EURCHF': 1.8,
+                         'GBPJPY': 2.4, 'AUDJPY': 1.9, 'GBPAUD': 2.8, 'GBPNZD': 3.5, 'EURNZD': 3.0}
+DEFAULT_CROSS_SPREAD_PIPS = 2.2
+EXECUTION_SYMBOLS = ('EURUSD', 'XAUUSD')  # validated native demo routes; everything else is research-only
+
+
+def _build_registry() -> dict:
+    registry = {}
+    for i, base in enumerate(MAJOR_CURRENCIES):
+        for quote in MAJOR_CURRENCIES[i + 1:]:
+            symbol, jpy = base + quote, quote == 'JPY'
+            registry[symbol] = {
+                'symbol': symbol, 'kind': 'forex', 'base': base, 'quote': quote,
+                'group': 'major' if 'USD' in (base, quote) else 'cross',
+                'name': f'{CURRENCY_NAMES[base]} / {CURRENCY_NAMES[quote]}',
+                'price_unit': f'{quote} per {base}', 'cost_basis': 'pips',
+                'tick_size': .001 if jpy else .00001, 'digits': 3 if jpy else 5,
+                'pip_size': .01 if jpy else .0001, 'contract_size': 100_000, 'volume_max': 100,
+                'reference_price': REFERENCE_USD_RATE[base] / REFERENCE_USD_RATE[quote],
+                'margin_per_lot': round(100_000 * REFERENCE_USD_RATE[base] / REFERENCE_LEVERAGE, 2),
+                'spread_pips': REFERENCE_SPREAD_PIPS.get(symbol, DEFAULT_CROSS_SPREAD_PIPS), 'slippage_pips': .3,
+            }
+    metals = {
+        # Gold keeps the previously reviewed 100-ounce reference contract.
+        'XAUUSD': dict(name='Gold / US dollar', tick_size=.01, digits=2, contract_size=100, volume_max=60,
+                       reference_price=3000, margin_per_lot=1500, spread_price=.4, slippage_price=.05),
+        'XAGUSD': dict(name='Silver / US dollar', tick_size=.001, digits=3, contract_size=5000, volume_max=50,
+                       reference_price=35, margin_per_lot=875, spread_price=.03, slippage_price=.005),
+    }
+    for symbol, values in metals.items():
+        registry[symbol] = values | {'symbol': symbol, 'kind': 'metal', 'base': symbol[:3], 'quote': 'USD',
+                                     'group': 'metal', 'price_unit': 'USD per troy ounce', 'cost_basis': 'price',
+                                     'pip_size': None}
+    return registry
+
+
+INSTRUMENTS = _build_registry()
+_SYMBOL_PATTERN = re.compile(r'(%s)(?:[._-]?[A-Z0-9]{1,8})?' % '|'.join(sorted(INSTRUMENTS, key=len, reverse=True)))
 
 
 def canonical_symbol(symbol: str) -> str | None:
-    """Recognize the two supported instruments, preserving separate 24/7 products."""
+    """Map a broker symbol (with optional suffix) to a registry instrument.
+
+    XAUUSD247 is a distinct 24/7 product and stays excluded.
+    """
     if not isinstance(symbol, str) or symbol.upper().startswith('XAUUSD247'):
         return None
-    match = re.fullmatch(r'(EURUSD|XAUUSD)(?:[._-]?[A-Z0-9]{1,8})?', symbol.upper())
+    match = _SYMBOL_PATTERN.fullmatch(symbol.upper())
     return match.group(1) if match else None
 
 
-def reference_spec(symbol='EURUSD') -> SymbolSpec:
+def instrument(symbol: str) -> dict:
     name = canonical_symbol(symbol)
     if name is None:
-        raise ValueError('Supported instruments are EURUSD and ordinary XAUUSD, not XAUUSD247')
-    gold = name == 'XAUUSD'
-    return SymbolSpec(symbol=symbol, tick_size=.01 if gold else .00001, tick_value=1,
-                      volume_min=.01, volume_max=60 if gold else 100, volume_step=.01,
-                      digits=2 if gold else 5, stops_level_points=0,
-                      point=.01 if gold else .00001, margin_per_lot=1500 if gold else 550)
+        raise ValueError(f'Unsupported research instrument; choose one of {len(INSTRUMENTS)} registry symbols '
+                         '(XAUUSD247 is excluded)')
+    return INSTRUMENTS[name]
+
+
+def execution_symbol(symbol: str) -> str | None:
+    """Canonical name only when the native demo bridge has been validated for it."""
+    name = canonical_symbol(symbol)
+    return name if name in EXECUTION_SYMBOLS else None
+
+
+def pnl_conversion(symbol: str) -> str:
+    """How quote-currency P/L becomes USD for a USD research ledger."""
+    spec = instrument(symbol)
+    if spec['quote'] == 'USD':
+        return 'fixed'      # P/L is already USD
+    if spec['base'] == 'USD':
+        return 'inverse'    # convert at the realised price
+    return 'static'         # needs a third rate series; uses the contract's tick value
+
+
+def reference_spec(symbol='EURUSD') -> SymbolSpec:
+    meta = instrument(symbol)
+    quote_usd = 1.0 if meta['quote'] == 'USD' else REFERENCE_USD_RATE[meta['quote']]
+    return SymbolSpec(symbol=symbol, tick_size=meta['tick_size'],
+                      tick_value=round(meta['tick_size'] * meta['contract_size'] * quote_usd, 10),
+                      volume_min=.01, volume_max=meta['volume_max'], volume_step=.01,
+                      digits=meta['digits'], stops_level_points=0, point=meta['tick_size'],
+                      margin_per_lot=meta['margin_per_lot'], contract_size=meta['contract_size'])
 
 
 def reference_costs(symbol='EURUSD') -> dict:
-    name = canonical_symbol(symbol)
-    if name is None:
-        raise ValueError('Unsupported research instrument')
-    costs = {'spread_price': .4 if name == 'XAUUSD' else .00012,
-             'slippage_price': .05 if name == 'XAUUSD' else .00003,
-             'commission_per_lot': 7}
-    if name == 'EURUSD':
-        costs.update(spread_pips=1.2, slippage_pips=.3)
-    return costs
+    meta = instrument(symbol)
+    if meta['cost_basis'] == 'price':
+        return {'spread_price': meta['spread_price'], 'slippage_price': meta['slippage_price'], 'commission_per_lot': 7}
+    pip = meta['pip_size']
+    return {'spread_price': round(meta['spread_pips'] * pip, 10), 'slippage_price': round(meta['slippage_pips'] * pip, 10),
+            'commission_per_lot': 7, 'spread_pips': meta['spread_pips'], 'slippage_pips': meta['slippage_pips']}
 
 
 def instrument_options() -> list[dict]:
-    return [{'id': name, 'name': 'Gold / US dollar' if name == 'XAUUSD' else 'Euro / US dollar',
-             'price_unit': 'USD per troy ounce' if name == 'XAUUSD' else 'USD per EUR',
+    order = {'major': 0, 'cross': 1, 'metal': 2}
+    return [{'id': name, 'name': meta['name'], 'group': meta['group'], 'kind': meta['kind'],
+             'base': meta['base'], 'quote': meta['quote'], 'price_unit': meta['price_unit'],
+             'cost_basis': meta['cost_basis'], 'pip_size': meta['pip_size'],
+             'pnl_conversion': pnl_conversion(name),
+             'demo_execution': name in EXECUTION_SYMBOLS,
              'reference_spec': reference_spec(name).model_dump(), 'default_costs': reference_costs(name),
              'metadata_basis': 'Illustrative research contract and static margin; terminal conditions take precedence'}
-            for name in ('EURUSD', 'XAUUSD')]
+            for name, meta in sorted(INSTRUMENTS.items(), key=lambda item: (order[item[1]['group']], item[0] != 'EURUSD', item[0]))]
+
+
+def usd_per_price_unit(spec: SymbolSpec, price: float, reference_close: float | None = None) -> float:
+    """USD P/L per 1.0 price move per lot at ``price`` for a USD research ledger.
+
+    USD-quoted instruments are linear. USD-base pairs (USDJPY, USDCHF, USDCAD)
+    convert quote-currency P/L at the realised price, so a constant tick value
+    misstates P/L whenever the price moves. Crosses have no conversion series
+    in a single-instrument dataset and keep the contract's static tick value.
+    """
+    linear = spec.tick_value / spec.tick_size
+    if pnl_conversion(spec.symbol) != 'inverse':
+        return linear
+    contract = spec.contract_size
+    if contract is None:
+        # Terminal/CSV metadata: the tick value was observed near the latest close.
+        contract = linear * (reference_close or price)
+    return contract / price
 
 
 def _validated(candles: list[Candle], minimum=1) -> list[Candle]:
@@ -186,12 +294,28 @@ def sample_candles(count=600, seed=7, symbol='EURUSD') -> list[Candle]:
     name = canonical_symbol(symbol)
     if name is None:
         raise ValueError('Unsupported synthetic instrument')
-    if name == 'XAUUSD':
-        # A deterministic demonstration scale, not a gold quote or historical series.
-        result = [Candle(time=c.time, volume=c.volume,
-                         **{k: 3000 + (getattr(c, k) - 1.085) * 10000
-                            for k in ('open', 'high', 'low', 'close')}) for c in result]
-    return result
+    if name == 'EURUSD':
+        return result
+    if name not in ('XAUUSD',):
+        # Other instruments get their own deterministic path so a multi-symbol
+        # scan is not 30 copies of one series. EURUSD/XAUUSD keep seed 7.
+        return _rescaled(sample_candles(count, seed + zlib.crc32(name.encode()) % 10_000, 'EURUSD'), name)
+    # A deterministic demonstration scale, not a gold quote or historical series.
+    return [Candle(time=c.time, volume=c.volume,
+                   **{k: 3000 + (getattr(c, k) - 1.085) * 10000
+                      for k in ('open', 'high', 'low', 'close')}) for c in result]
+
+
+def _rescaled(candles: list[Candle], name: str) -> list[Candle]:
+    """Map the EURUSD-shaped synthetic path onto another instrument's price level."""
+    meta = INSTRUMENTS[name]
+    if meta['kind'] == 'metal':
+        # Same percentage volatility as the gold sample (~3x EURUSD), not a quote.
+        scale = lambda x: meta['reference_price'] * (1 + (x - 1.085) * 10000 / 3000)
+    else:
+        scale = lambda x: meta['reference_price'] * x / 1.085
+    return [Candle(time=c.time, volume=c.volume, **{k: scale(getattr(c, k)) for k in ('open', 'high', 'low', 'close')})
+            for c in candles]
 
 
 def parse_csv(text: str) -> list[Candle]:
@@ -353,6 +477,16 @@ def _floor_volume(value, step):
                  * Decimal(str(step)))
 
 
+def spread_gate(spec: SymbolSpec, policy: RiskPolicy) -> float:
+    """Maximum observed bid/ask spread, in price units."""
+    name = canonical_symbol(spec.symbol)
+    if name == 'XAUUSD':
+        return policy.gold_max_spread_price
+    if name == 'XAGUSD':
+        return policy.silver_max_spread_price
+    return policy.max_spread_points * spec.point
+
+
 def evaluate_risk(account: Account, spec: SymbolSpec, quote: Quote, side: str,
                   stop_loss: float, policy: RiskPolicy, positions: list[dict],
                   day_start_equity: float, peak_equity: float, now=None) -> dict:
@@ -380,8 +514,7 @@ def evaluate_risk(account: Account, spec: SymbolSpec, quote: Quote, side: str,
         return out
     if spec.tick_value_currency not in ("ACCOUNT", account.currency):
         reasons.append("Tick-value currency does not match account currency")
-    gold = canonical_symbol(spec.symbol) == 'XAUUSD'
-    spread_limit = policy.gold_max_spread_price if gold else policy.max_spread_points * spec.point
+    spread_limit = spread_gate(spec, policy)
     if quote.ask - quote.bid > spread_limit + max(1e-12, spec.point * 1e-8):
         reasons.append("Spread exceeds the configured maximum")
     min_distance = max(spec.stops_level_points * spec.point, spec.tick_size)
@@ -481,7 +614,11 @@ def _simulate(candles, rows, strategy, starting_cash, spread, slip, commission, 
     cash, position, trades, curve, rejected = starting_cash, None, [], [], 0
     equity_observations = []
     day, daily_start, peak = None, starting_cash, starting_cash
-    cash_per_price = spec.tick_value / spec.tick_size
+    reference_close = candles[-1].close
+    inverse = pnl_conversion(spec.symbol) == 'inverse'
+
+    def cash_per_price(price):
+        return usd_per_price_unit(spec, price, reference_close)
     # The observed broker spread gate is fixed. Modeled adverse slippage is a
     # separate execution cost, not extra quoted spread and not permission to
     # widen the gate when testing higher costs.
@@ -492,12 +629,12 @@ def _simulate(candles, rows, strategy, starting_cash, spread, slip, commission, 
             return cash
         exit_price = price if position["side"] == "buy" else price + spread
         direction = 1 if position["side"] == "buy" else -1
-        return cash + direction * (exit_price - position["entry_price"]) * cash_per_price * position["volume"]
+        return cash + direction * (exit_price - position["entry_price"]) * cash_per_price(exit_price) * position["volume"]
 
     def close(price, bar, reason):
         nonlocal cash, position
         direction = 1 if position["side"] == "buy" else -1
-        gross = direction * (price - position["entry_price"]) * cash_per_price * position["volume"]
+        gross = direction * (price - position["entry_price"]) * cash_per_price(price) * position["volume"]
         fee = commission * position["volume"]
         cash += gross - fee / 2
         trades.append(position | {"exit_time": iso(bar.time), "exit_price": price,
@@ -525,10 +662,14 @@ def _simulate(candles, rows, strategy, starting_cash, spread, slip, commission, 
                 # and the stricter cost-inclusive size cap below.
                 adjusted = Quote(bid=max(spec.tick_size, bar.open - slip), ask=bar.open + spread + slip, time=bar.time)
                 adjusted_stop = signal["stop_loss"] - slip if side == "buy" else signal["stop_loss"] + slip
-                risk = evaluate_risk(acct, spec, quote, side, signal["stop_loss"], policy, [],
+                # USD-base pairs: value the stop distance at the lower of entry
+                # and stop, where each price unit is worth the most USD.
+                sizing_spec = (spec.model_copy(update={'tick_value': cash_per_price(min(bar.open, signal["stop_loss"])) * spec.tick_size})
+                               if inverse else spec)
+                risk = evaluate_risk(acct, sizing_spec, quote, side, signal["stop_loss"], policy, [],
                                      daily_start, peak, now=bar.time)
                 entry = adjusted.ask if side == "buy" else adjusted.bid
-                per_lot = abs(entry - adjusted_stop) * cash_per_price + commission
+                per_lot = abs(entry - adjusted_stop) * cash_per_price(min(entry, adjusted_stop)) + commission
                 volume = _floor_volume(min(risk["volume"], risk["risk_budget"] / per_lot if per_lot else 0), spec.volume_step)
                 target = signal["take_profit"]
                 valid_target = target > entry if side == "buy" else target < entry
@@ -598,21 +739,23 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
         raise ValueError(f"strategy must be one of {', '.join(STRATEGIES)}")
     name = canonical_symbol(symbol)
     if name is None:
-        raise ValueError('Supported research instruments are EURUSD and ordinary XAUUSD')
+        raise ValueError(f'Supported research instruments are the {len(INSTRUMENTS)} registry symbols; XAUUSD247 is excluded')
+    meta = INSTRUMENTS[name]
     spec = SymbolSpec.model_validate(spec) if spec is not None else reference_spec(symbol)
     if canonical_symbol(spec.symbol) != name or spec.tick_value_currency not in ('ACCOUNT', 'USD'):
         raise ValueError('Research contract must match the instrument and use USD tick values')
-    if name == 'XAUUSD' and (spread_pips is not None or slippage_pips is not None):
-        raise ValueError('Gold costs use spread_price/slippage_price in USD per ounce, not forex pips')
+    if meta['cost_basis'] == 'price' and (spread_pips is not None or slippage_pips is not None):
+        raise ValueError(f"{CURRENCY_NAMES[meta['base']]} costs use spread_price/slippage_price in USD per ounce, not forex pips")
     if (spread_price is not None and spread_pips is not None) or (slippage_price is not None and slippage_pips is not None):
         raise ValueError('Choose price-cost fields or forex pip fields, not both')
     defaults = reference_costs(name)
-    if name == 'EURUSD':
+    pip = meta['pip_size']
+    if meta['cost_basis'] == 'pips':
         if spread_price is None:
-            spread_price = (1.2 if spread_pips is None else spread_pips) * .0001
+            spread_price = (defaults['spread_pips'] if spread_pips is None else spread_pips) * pip
         if slippage_price is None:
-            slippage_price = (.3 if slippage_pips is None else slippage_pips) * .0001
-        spread_pips, slippage_pips = spread_price / .0001, slippage_price / .0001
+            slippage_price = (defaults['slippage_pips'] if slippage_pips is None else slippage_pips) * pip
+        spread_pips, slippage_pips = spread_price / pip, slippage_price / pip
     else:
         spread_price = defaults['spread_price'] if spread_price is None else spread_price
         slippage_price = defaults['slippage_price'] if slippage_price is None else slippage_price
@@ -621,7 +764,7 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
         raise ValueError("backtest parameters must be finite numbers")
     if not 1 <= starting_cash <= 100_000_000 or not 0 < risk_pct <= 2:
         raise ValueError("cash must be 1..100000000 and risk 0..2 percent")
-    max_cost = 100 if name == 'XAUUSD' else .005
+    max_cost = 50 * pip if pip else meta['reference_price'] / 30  # 50 pips; gold 100, silver ~1.17
     if not 0 <= spread_price <= max_cost or not 0 <= slippage_price <= max_cost or not 0 <= commission_per_lot <= 100:
         raise ValueError("invalid cost assumptions")
     rows = _series(candles)
@@ -643,6 +786,16 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
         summary = _simulate(**kwargs, start=a, end=b)
         windows.append({k: v for k, v in summary.items() if k not in ("trades", "equity_curve")} |
                        {"start": iso(candles[a].time), "end": iso(candles[b - 1].time), "bars": b - a})
+    conversion = pnl_conversion(name)
+    linear = spec.tick_value / spec.tick_size
+    contract_size = spec.contract_size or (linear if conversion == 'fixed' else linear * candles[-1].close if conversion == 'inverse' else None)
+    conversion_note = {
+        'fixed': 'P/L is quoted in USD; linear tick value',
+        'inverse': 'USD-base pair: quote-currency P/L converted to USD at each realised price (contract / price)',
+        'static': (f"Cross: {meta['quote']} P/L converted at the contract's static tick value; no {meta['quote']}/USD "
+                   'series is available, so results are approximate when that rate moved'),
+    }[conversion]
+    gate = spread_gate(spec, RiskPolicy())
     validation = {
         "method": "Chronological 70/30 holdout plus three non-overlapping forward reporting windows; fixed parameters, no tuning",
         # Simulated bars only; the first 51 bars are indicator warm-up, matching
@@ -661,16 +814,18 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
                         "same_bar_priority": "stop_loss", "spread_pips": spread_pips,
                         "slippage_pips": slippage_pips, "commission_per_lot": commission_per_lot,
                         "spread_price": spread_price, "slippage_price": slippage_price,
-                        "price_unit": "USD per troy ounce" if name == 'XAUUSD' else 'USD per EUR',
+                        "price_unit": meta['price_unit'],
                         "commission_basis": "USD round trip per standard lot", "risk_pct": risk_pct,
-                        "pip_size": None if name == 'XAUUSD' else .0001,
+                        "pip_size": pip,
                         "tick_size": spec.tick_size, "tick_value": spec.tick_value,
-                        "contract_size": spec.tick_value / spec.tick_size, "minimum_lot": spec.volume_min,
+                        "contract_size": contract_size, "minimum_lot": spec.volume_min,
+                        "pnl_conversion": conversion, "pnl_conversion_note": conversion_note,
                         "margin_per_lot": spec.margin_per_lot, "leverage_reference": "Static supplied/reference margin; not historical broker margin",
                         "daily_loss_pct": 2, "max_drawdown_pct": 8, "max_total_risk_pct": 1,
                         "max_observed_spread_points": 25,
-                        "gold_max_spread_price": .60,
-                        "spread_gate": "fixed .60 USD/oz observed spread" if name == 'XAUUSD' else "fixed 25-point observed bid/ask spread; modeled slippage is a separate cost",
+                        "gold_max_spread_price": .60, "silver_max_spread_price": RiskPolicy().silver_max_spread_price,
+                        "spread_gate": (f"fixed {gate:g} USD/oz observed spread" if meta['kind'] == 'metal'
+                                        else "fixed 25-point observed bid/ask spread; modeled slippage is a separate cost"),
                         "equity_sampling": "max drawdown uses ordered bar opens/closes and final liquidation; no intra-bar tick extrema",
                         "equity_curve_sampling": "one closing equity point per bar; final point includes liquidation costs",
                         "gap_stops": "adverse open plus slippage", "financing": "excluded; supply swap-aware data/model before production",
@@ -679,6 +834,7 @@ def run_backtest(candles: list[Candle], strategy="trend", starting_cash=50,
         "diagnostics": ["Original baseline strategies, not an asserted most-profitable algorithm.",
                         "OHLC cannot reconstruct tick order, spread spikes, liquidity, execution latency or rejected fills.",
                         "Floating equity drives loss limits; minimum lots round down and infeasible entries are skipped.",
+                        conversion_note + ".",
                         "The 1% aggregate risk cap can bind when requested per-trade risk exceeds 1%; drawdowns use bar samples and can miss intra-bar extremes.",
                         "Historical data quality, broker demo forward tests, costs and independent validation remain necessary."],
     }

@@ -1,5 +1,5 @@
 import {$,node,text,number,feedback} from './ui.js';
-import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse} from './views.js';
+import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,instrumentOption} from './views.js';
 import {priceChart,equityChart} from './charts.js';
 
 let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview';
@@ -79,7 +79,7 @@ function form(id,handler) {const element=document.getElementById(id);element.add
 form('sample-form',(element,button)=>perform(button,()=>api('/api/market/sample',{symbol:$('#sample-symbol').value}),'Synthetic sample loaded. Paper experiment reset and demo execution disarmed.'));
 form('backtest-form',(element,button)=>perform(button,()=>{
   const data={strategy:$('#strategy').value,symbol:state.market.symbol,starting_cash:Number($('#lab-cash').value),commission_per_lot:Number($('#lab-commission').value),risk_pct:Number($('#lab-risk').value)};
-  if(state.market.symbol==='XAUUSD'){data.spread_price=Number($('#lab-spread').value);data.slippage_price=Number($('#lab-slippage').value);}
+  if(instrumentOption(state,state.market.symbol)?.cost_basis==='price'){data.spread_price=Number($('#lab-spread').value);data.slippage_price=Number($('#lab-slippage').value);}
   else{data.spread_pips=Number($('#lab-spread').value);data.slippage_pips=Number($('#lab-slippage').value);}
   return api('/api/backtest',data);
 },result=>`Backtest completed: ${result.trade_count} realized trades, ${result.rejected_trade_count} skipped entries.${result.paper_experiment_reset?' Candidate changed; paper experiment reset.':''} Results do not establish an edge.`));

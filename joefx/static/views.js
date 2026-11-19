@@ -22,17 +22,38 @@ function auditSummary(record) {
   }
 }
 
+// Registry lookup for canonical ids and broker symbols with suffixes (GBPUSD.pro).
+export function instrumentOption(state,symbol) {
+  const upper=String(symbol||'').toUpperCase();
+  if(upper.startsWith('XAUUSD247'))return undefined;
+  return state.instrument_options.find(x=>x.id===upper)||state.instrument_options.find(x=>upper.startsWith(x.id));
+}
+const groupLabels={major:'Majors (USD pairs)',cross:'Crosses',metal:'Metals'};
+function fillInstrumentSelect(select,options) {
+  if(select.dataset.registry==='true')return;
+  const groups=new Map();
+  for(const option of options) {
+    if(!groups.has(option.group)){const group=document.createElement('optgroup');group.label=groupLabels[option.group]||option.group;groups.set(option.group,group);}
+    const item=document.createElement('option');item.value=option.id;item.textContent=`${option.id} · ${option.name}${option.demo_execution?'':' · research only'}`;
+    groups.get(option.group).append(item);
+  }
+  select.replaceChildren(...groups.values());select.dataset.registry='true';
+}
+
 export function configureForms(state, previousSymbol) {
+  fillInstrumentSelect($('#sample-symbol'),state.instrument_options);fillInstrumentSelect($('#csv-symbol'),state.instrument_options);
   const changed=previousSymbol!==state.market.symbol;
   if(changed) {
-    const option=state.instrument_options.find(x=>x.id===state.market.symbol),gold=state.market.symbol==='XAUUSD',costs=option.default_costs;
-    text('spread-label',gold?'Spread (USD/oz)':'Spread (pips)');
-    text('slippage-label',gold?'Slippage per leg (USD/oz)':'Slippage per leg (pips)');
-    $('#lab-spread').value=gold?costs.spread_price:costs.spread_pips;
-    $('#lab-slippage').value=gold?costs.slippage_price:costs.slippage_pips;
-    $('#lab-spread').max=gold?'100':'50';$('#lab-slippage').max=gold?'100':'50';
+    const option=instrumentOption(state,state.market.symbol),metal=option.cost_basis==='price',costs=option.default_costs;
+    text('spread-label',metal?'Spread (USD/oz)':'Spread (pips)');
+    text('slippage-label',metal?'Slippage per leg (USD/oz)':'Slippage per leg (pips)');
+    $('#lab-spread').value=metal?costs.spread_price:costs.spread_pips;
+    $('#lab-slippage').value=metal?costs.slippage_price:costs.slippage_pips;
+    $('#lab-spread').max=metal?'100':'50';$('#lab-slippage').max=metal?'100':'50';
+    $('#lab-spread').step=metal?'0.001':'0.01';$('#lab-slippage').step=metal?'0.001':'0.01';
     $('#sample-symbol').value=state.market.symbol;$('#csv-symbol').value=state.market.symbol;
-    text('cost-help',gold?'Gold costs are USD per ounce price differences. The contract and margin are reference assumptions until you import terminal metadata.':'EURUSD costs use a .0001 pip convention. Contract, spread, slippage and fees are reference assumptions.');
+    const conversion={fixed:'P/L is already in USD.',inverse:'USD-base pair: P/L is converted to USD at each realised price.',static:`Cross: ${option.quote} P/L uses a static USD conversion, so results are approximate.`}[option.pnl_conversion];
+    text('cost-help',metal?`${option.name.split(' /')[0]} costs are USD per ounce price differences. The contract and margin are reference assumptions until you import terminal metadata.`:`${option.id} costs use a ${option.pip_size} pip convention. ${conversion} Contract, spread, slippage and fees are reference assumptions.`);
   }
   if(!$('#risk-form').dataset.initialized) {
     for(const [key,value] of Object.entries(state.policy)) { const field=$(`#risk-form [name="${key}"]`);if(field)field.value=value; }
@@ -53,7 +74,7 @@ export function renderOverview(state,range,follow) {
   text('exposure-note',paper.positions.length?`${number(paper.positions.reduce((sum,p)=>sum+p.volume,0),2)} simulated lots`:'No open simulated positions');
   text('chart-symbol',market.symbol);text('latest-price',number(last.close,spec.digits));
   const change=(last.close/prior.close-1)*100; text('price-change',`${change>=0?'+':''}${percent(change)} last bar`);$('#price-change').className=`mono small ${change<0?'negative':'positive'}`;
-  text('chart-unit',market.symbol==='XAUUSD'?'USD / troy ounce':'USD / EUR');
+  text('chart-unit',instrumentOption(state,market.symbol)?.price_unit||'quote price');
   const decision=paper.last_decision,area=$('#decision-content');
   area.replaceChildren();
   if(!decision) {
@@ -135,8 +156,8 @@ function tradeTable(id,rows,caption,digits=5) {
   table(id,caption,[{label:'Entry (UTC)',value:r=>date(r.entry_time,true)},{label:'Side / lots',value:r=>`${r.side} / ${r.volume}`},{label:'Entry → exit',value:r=>`${number(r.entry_price,digits)} → ${number(r.exit_price,digits)}`},{label:'Net P/L',value:r=>signed(r.pnl)},{label:'Exit reason',value:r=>human(r.exit_reason)}],[...rows].reverse().slice(0,80),'No realized simulated trades. Entries can be correctly skipped when minimum lots exceed the risk budget.');
 }
 export function renderRisk(state) {
-  const costs=state.paper.costs,gold=state.paper.symbol==='XAUUSD';
-  text('paper-cost-summary',`Paper replay costs (${state.paper.symbol}): spread ${number(gold?costs.spread_price:costs.spread_pips,2)} ${gold?'USD/oz':'pips'}; slippage ${number(gold?costs.slippage_price:costs.slippage_pips,2)} ${gold?'USD/oz':'pips'} per leg; commission ${money(costs.commission_per_lot)} per lot round trip. These stored paper assumptions are independent of editable Strategy lab inputs.`);
+  const costs=state.paper.costs,metal=instrumentOption(state,state.paper.symbol)?.cost_basis==='price';
+  text('paper-cost-summary',`Paper replay costs (${state.paper.symbol}): spread ${number(metal?costs.spread_price:costs.spread_pips,metal?3:2)} ${metal?'USD/oz':'pips'}; slippage ${number(metal?costs.slippage_price:costs.slippage_pips,metal?3:2)} ${metal?'USD/oz':'pips'} per leg; commission ${money(costs.commission_per_lot)} per lot round trip. These stored paper assumptions are independent of editable Strategy lab inputs.`);
   text('automation-status',state.agent.automation?'REPLAY RUNNING':'PAUSED');
   for(const button of document.querySelectorAll('[data-paper="toggle"]')) {button.textContent=state.agent.automation?'Pause paper replay':'Start paper replay';button.disabled=state.kill_switch;}
   for(const button of document.querySelectorAll('[data-paper="step"]'))button.disabled=state.kill_switch;
@@ -153,7 +174,7 @@ export function renderBridge(state) {
   const bridge=state.bridge,account=bridge.account;
   text('bridge-mode',bridge.connected?(account.is_demo?'DEMO OBSERVED':'OBSERVATION ONLY'):'DISCONNECTED');
   $('#bridge-mode').className=`tag ${bridge.connected?'teal':''}`;
-  definitions('observed-route',account?[['Platform',account.platform],['Account',`…${account.account_id.slice(-4)}`],['Broker server',account.server],['Broker symbol',bridge.spec?.symbol||'—'],['Account mode',account.is_demo?'Demo':'Real / observation only'],['Snapshot',date(bridge.last_seen,true)],['EA execution',bridge.execution_enabled?'Enabled for demo':'Off / independent guard'],['Arming',bridge.armed?'Explicitly armed':'Disarmed']]:[['Connection','Not observed'],['Supported charts','EURUSD / XAUUSD · H1'],['Execution scope','USD demo only']]);
+  definitions('observed-route',account?[['Platform',account.platform],['Account',`…${account.account_id.slice(-4)}`],['Broker server',account.server],['Broker symbol',bridge.spec?.symbol||'—'],['Account mode',account.is_demo?'Demo':'Real / observation only'],['Snapshot',date(bridge.last_seen,true)],['EA execution',bridge.execution_enabled?'Enabled for demo':'Off / independent guard'],['Arming',bridge.armed?'Explicitly armed':'Disarmed']]:[['Connection','Not observed'],['Demo execution charts','EURUSD / XAUUSD · H1 (other pairs: research import only)'],['Execution scope','USD demo only']]);
   const blockers=$('#bridge-blockers');blockers.replaceChildren();
   if(bridge.blockers.length) {const list=node('ul');for(const reason of bridge.blockers)list.append(node('li',reason));blockers.append(list);}
   if(account&&bridge.spec?.symbol&&state.market.spec.symbol!==bridge.spec.symbol)blockers.append(node('p',`Research dataset: ${state.market.symbol}. The observed terminal chart is ${bridge.spec.symbol}. Arming applies to the terminal chart.`));
@@ -169,7 +190,7 @@ function renderObservedBroker(state) {
   const fresh=Number.isFinite(age)&&age>=-2&&age<=policy.max_quote_age_seconds;
   text('broker-quote-status',quote?(fresh?'QUOTE FRESH':'STALE / INVALID TIME'):'NOT OBSERVED');
   $('#broker-quote-status').className=`tag ${quote?(fresh?'teal':'amber'):''}`;
-  const units=spec?.symbol.toUpperCase().startsWith('XAUUSD')?'USD / troy ounce':spec?.symbol.toUpperCase().startsWith('EURUSD')?'USD / EUR':'quote price';
+  const units=(spec&&instrumentOption(state,spec.symbol)?.price_unit)||'quote price';
   definitions('broker-quote',quote&&spec?[
     ['Broker symbol',spec.symbol],['Price units',units],['Bid',number(quote.bid,spec.digits)],['Ask',number(quote.ask,spec.digits)],
     ['Observed spread',`${number(quote.ask-quote.bid,spec.digits)} ${units}`],['Actual tick time (UTC)',Number.isFinite(Date.parse(quote.time))?new Date(quote.time).toISOString():'Invalid timestamp'],
@@ -209,7 +230,7 @@ export function renderState(state,range,follow,previousSymbol) {
   configureForms(state,previousSymbol);
   text('local-status','Local server online');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
   text('terminal-status',state.bridge.connected?`${state.bridge.account.platform} · ${state.bridge.spec?.symbol} observed`:'Terminal disconnected');
-  text('instrument-badge',`Research: ${state.market.symbol}`);$('#instrument-badge').className=`instrument-badge ${state.market.symbol==='XAUUSD'?'gold':''}`;
+  text('instrument-badge',`Research: ${state.market.symbol}`);$('#instrument-badge').className=`instrument-badge ${instrumentOption(state,state.market.symbol)?.kind==='metal'?'gold':''}`;
   text('source-badge',state.market.source.kind==='synthetic'?'Synthetic':state.market.source.kind==='csv'?'Operator CSV':'Terminal history');
   text('dataset-date',`Dataset ends ${date(state.market.candles.at(-1).time)}`);
   text('last-sync',`State refreshed ${new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date())} UTC`);

@@ -31,7 +31,8 @@ CURRENCY_WORDS = {'USD':r'\b(fed|federal reserve|united states|dollar|powell|tre
  'GBP':r'\b(boe|bank of england|britain|sterling|pound|uk)\b',
  'JPY':r'\b(boj|bank of japan|japan|yen)\b','CHF':r'\b(snb|swiss|franc)\b',
  'AUD':r'\b(rba|australia|australian)\b','CAD':r'\b(bank of canada|canada|canadian)\b',
- 'NZD':r'\b(rbnz|new zealand|kiwi)\b','XAU':r'\b(gold|bullion|precious metals?|xauusd)\b'}
+ 'NZD':r'\b(rbnz|new zealand|kiwi)\b','XAU':r'\b(gold|bullion|precious metals?|xauusd)\b',
+ 'XAG':r'\b(silver|xagusd)\b'}
 
 
 def iso_codes(headline):

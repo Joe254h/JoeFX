@@ -10,7 +10,7 @@ import secrets
 
 import httpx
 
-from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candles, evaluate_risk, iso, parse_csv, run_backtest, sample_candles, strategy_signal, utc_time, canonical_symbol, reference_spec, reference_costs, instrument_options
+from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candles, evaluate_risk, iso, parse_csv, run_backtest, sample_candles, strategy_signal, utc_time, canonical_symbol, reference_spec, reference_costs, instrument_options, INSTRUMENTS, execution_symbol, pnl_conversion, usd_per_price_unit
 from .news import LICENSED, PROVIDERS, analyze_headline, refresh_feeds
 from .models import NewsRequest
 from .storage import Store
@@ -108,7 +108,10 @@ def default_state():
 def fundamentals(state,at=None,symbol=None):
     at=at or now_utc()
     instrument=canonical_symbol(symbol or state['market']['symbol']) or 'EURUSD'
-    affected=('USD',) if instrument=='XAUUSD' else ('USD','EUR')
+    legs=(INSTRUMENTS[instrument]['base'],INSTRUMENTS[instrument]['quote'])
+    metals=tuple(c for c in legs if c in ('XAU','XAG'))
+    # Scheduled events are currency events; metals react to USD events. USD first.
+    affected=tuple(sorted({c for c in legs if c not in metals},key=lambda c:(c!='USD',c)))
     active=[]
     for event in state['calendar']['events']:
         time=utc_time(event['time'])
@@ -119,7 +122,7 @@ def fundamentals(state,at=None,symbol=None):
     for item in items:
         if item.get('published_at'):
             age=(at-utc_time(item['published_at'])).total_seconds()
-            if 0<=age<=86400 and any(c in affected + (('XAU',) if instrument=='XAUUSD' else ()) for c in item['currencies']):
+            if 0<=age<=86400 and any(c in affected+metals for c in item['currencies']):
                 fresh.append(item)
     scores=[x['sentiment']['score'] for x in fresh]
     return {'instrument':instrument,'affected_currencies':list(affected),'blackout':bool(active),'blackout_events':active,'window':'30 minutes before / 15 after relevant high-impact scheduled events',
@@ -184,7 +187,7 @@ def bridge_gates(state,snap,at=None):
     if not bridge_recent(state,at): reasons.append('Terminal snapshot is stale')
     if not acct['is_demo']: reasons.append('Live execution is unavailable in this research release')
     if acct['currency']!='USD': reasons.append('Only USD demo accounts support the calibrated cost reserve')
-    if canonical_symbol(snap['spec']['symbol']) is None:
+    if execution_symbol(snap['spec']['symbol']) is None:
         reasons.append('Only EURUSD and ordinary XAUUSD with recognized broker suffixes support demo execution; XAUUSD247 is excluded')
     if not snap['execution_enabled']: reasons.append('EA demo execution switch is off')
     age=(at-quote.time).total_seconds()
@@ -202,12 +205,19 @@ def bridge_gates(state,snap,at=None):
     return reasons
 
 
+def reserve_slippage(spec):
+    """Adverse price reserved per leg: metals in USD/oz, forex in points."""
+    name=canonical_symbol(spec.symbol)
+    if name=='XAUUSD':return .05,'.05 USD/oz adverse price per leg'
+    if name=='XAGUSD':return .005,'.005 USD/oz adverse price per leg'
+    return 3*spec.point,'3 adverse points per leg'
+
+
 def buffered_risk(account,spec,quote,side,stop,policy,positions,baseline,at):
     result=evaluate_risk(account,spec,quote,side,stop,policy,positions,
                          baseline['day_start_equity'],baseline['peak_equity'],now=at)
-    gold=canonical_symbol(spec.symbol)=='XAUUSD'
-    slip_price=.05 if gold else 3*spec.point
-    result['cost_reserve_model']='7 USD round-trip per lot plus '+('.05 USD/oz adverse price per leg' if gold else '3 adverse points per leg')+'; estimate, not a guaranteed loss cap'
+    slip_price,slip_text=reserve_slippage(spec)
+    result['cost_reserve_model']='7 USD round-trip per lot plus '+slip_text+'; estimate, not a guaranteed loss cap'
     result['estimated_cost_reserve']=0
     if result['accepted']:
         price_loss=abs((quote.ask if side=='buy' else quote.bid)-stop)/spec.tick_size*spec.tick_value
@@ -428,12 +438,14 @@ class Service:
             bar=bars[cursor]
             spec=SymbolSpec.model_validate(state['market']['spec'])
             spread=paper['costs']['spread_price']; slip=paper['costs']['slippage_price']; commission=paper['costs']['commission_per_lot']
-            cash_per_price=spec.tick_value/spec.tick_size
+            reference_close=bars[-1].close
+            def cash_per_price(price):
+                return usd_per_price_unit(spec,price,reference_close)
             def mark(price):
                 if not paper['positions']:return paper['balance']
                 p=paper['positions'][0]; direction=1 if p['side']=='buy' else -1
                 exit_price=price if p['side']=='buy' else price+spread
-                return paper['balance']+direction*(exit_price-p['entry_price'])*cash_per_price*p['volume']
+                return paper['balance']+direction*(exit_price-p['entry_price'])*cash_per_price(exit_price)*p['volume']
             open_equity=mark(bar.open)
             paper['peak_equity']=max(paper['peak_equity'],open_equity)
             if paper['day']!=bar.time.date().isoformat():
@@ -444,7 +456,11 @@ class Service:
             if not had_position and signal['side']!='hold':
                 side=signal['side']; quote=Quote(bid=bar.open,ask=bar.open+spread,time=bar.time)
                 account=Account.model_validate(paper_account(paper)|{'equity':max(0,open_equity),'free_margin':open_equity})
-                risk=buffered_risk(account,spec,quote,side,signal['stop_loss'],RiskPolicy.model_validate(state['policy']),[],paper,bar.time)
+                sizing_spec=spec
+                if pnl_conversion(spec.symbol)=='inverse':
+                    # USD-base pairs: tick value at the lower of entry and stop.
+                    sizing_spec=spec.model_copy(update={'tick_value':cash_per_price(min(bar.open,signal['stop_loss']))*spec.tick_size})
+                risk=buffered_risk(account,sizing_spec,quote,side,signal['stop_loss'],RiskPolicy.model_validate(state['policy']),[],paper,bar.time)
                 if fundamentals(state,bar.time)['blackout']:
                     risk.update(accepted=False); risk['reasons'].append('Scheduled high-impact event blackout')
                 decision['risk']=risk
@@ -468,7 +484,7 @@ class Service:
                 if exit_price is None and cursor==len(bars)-1:
                     exit_price=bar.close-slip if p['side']=='buy' else bar.close+spread+slip; reason='end_of_replay'
                 if exit_price is not None:
-                    gross=(exit_price-p['entry_price'])*(1 if p['side']=='buy' else -1)*cash_per_price*p['volume']
+                    gross=(exit_price-p['entry_price'])*(1 if p['side']=='buy' else -1)*cash_per_price(exit_price)*p['volume']
                     fee=commission*p['volume']; paper['balance']+=gross-fee/2
                     trade=p|{'exit_time':iso(bar.time),'exit_price':exit_price,'pnl':round(gross-fee,8),'commission':fee,'exit_reason':reason}
                     paper['trades'].append(trade); paper['trades']=paper['trades'][-1000:]; paper['positions']=[]
