@@ -1,0 +1,174 @@
+import {$,node,text,number,feedback} from './ui.js';
+import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse} from './views.js';
+import {priceChart,equityChart} from './charts.js';
+
+let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview';
+const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
+
+async function bootstrap() {
+  const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok)throw new Error('Cannot establish the local browser session.');
+  csrf=(await response.json()).csrf_token;
+}
+async function api(path,body,renew=true) {
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000),method=body===undefined?'GET':'POST';
+  try {
+    const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,
+      headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    if(response.status===401&&renew) {
+      await bootstrap();
+      if(method==='GET')return api(path,undefined,false);
+      throw new Error('Your local session was renewed. Review the current state and submit the action again.');
+    }
+    let data;try{data=await response.json();}catch{throw new Error(`Local server returned an unreadable response (${response.status}).`);}
+    if(!response.ok) {
+      const issues=data.issues?.map(issue=>`${issue.location.join('.')}: ${issue.message}`).join(' · ');
+      throw new Error(issues||data.detail||`Local request failed (${response.status}).`);
+    }
+    return data;
+  } catch(error) {
+    if(error.name==='AbortError')throw new Error('Request interrupted. Refresh state before trying the action again; it may already have completed.');
+    throw error;
+  } finally {clearTimeout(timer);}
+}
+async function refresh() {
+  const serial=++requestSerial,data=await api('/api/state');
+  if(serial!==requestSerial)return;
+  const previous=state?.market.symbol;state=data;
+  renderState(state,range,follow,previous);
+  $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
+  redrawCharts();
+}
+async function perform(button,task,message,{priority=false}={}) {
+  if(actionBusy&&!priority){feedback('Another local action is still running. Wait for its result before starting a new experiment.','error');return;}
+  if(!priority)actionBusy=true;
+  const wasDisabled=button?.disabled;
+  if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
+  try {
+    const result=await task();await refresh();
+    feedback(typeof message==='function'?message(result):message);return result;
+  } catch(error) {feedback(error.message,'error');}
+  finally {
+    if(button){button.disabled=wasDisabled;button.removeAttribute('aria-busy');}
+    if(!priority)actionBusy=false;
+    if(state){renderRisk(state);renderBridge(state);}
+  }
+}
+function redrawCharts() {
+  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview')priceChart(state,range,follow);if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
+}
+function showView(key,focus=true) {
+  if(!(key in views))key='overview';activeView=key;
+  for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
+  for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
+  text('page-title',views[key][0]);text('page-description',views[key][1]);text('breadcrumb',key==='overview'?'Overview':views[key][0]);
+  document.title=`${views[key][0]} · JoeFX`;
+  if(focus)$('#page-title').focus({preventScroll:true});
+  redrawCharts();
+}
+for(const button of document.querySelectorAll('[data-view],[data-open-view]'))button.addEventListener('click',()=>{const key=button.dataset.view||button.dataset.openView;location.hash=key;showView(key);});
+window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
+showView(location.hash.slice(1)||'overview',false);
+for(const button of document.querySelectorAll('[data-range]'))button.addEventListener('click',()=>{
+  range=Number(button.dataset.range);for(const item of document.querySelectorAll('[data-range]'))item.setAttribute('aria-pressed',String(item===button));redrawCharts();
+});
+$('#follow-replay').addEventListener('click',()=>{follow=!follow;$('#follow-replay').setAttribute('aria-pressed',String(follow));redrawCharts();});
+const observer=new ResizeObserver(redrawCharts);observer.observe($('#price-chart'));observer.observe($('#equity-chart'));
+
+function form(id,handler) {const element=document.getElementById(id);element.addEventListener('submit',event=>{event.preventDefault();if(element.reportValidity())handler(element,event.submitter||element.querySelector('[type="submit"]'));});}
+form('sample-form',(element,button)=>perform(button,()=>api('/api/market/sample',{symbol:$('#sample-symbol').value}),'Synthetic sample loaded. Paper experiment reset and demo execution disarmed.'));
+form('backtest-form',(element,button)=>perform(button,()=>{
+  const data={strategy:$('#strategy').value,symbol:state.market.symbol,starting_cash:Number($('#lab-cash').value),commission_per_lot:Number($('#lab-commission').value),risk_pct:Number($('#lab-risk').value)};
+  if(state.market.symbol==='XAUUSD'){data.spread_price=Number($('#lab-spread').value);data.slippage_price=Number($('#lab-slippage').value);}
+  else{data.spread_pips=Number($('#lab-spread').value);data.slippage_pips=Number($('#lab-slippage').value);}
+  return api('/api/backtest',data);
+},result=>`Backtest completed: ${result.trade_count} realized trades, ${result.rejected_trade_count} skipped entries.${result.paper_experiment_reset?' Candidate changed; paper experiment reset.':''} Results do not establish an edge.`));
+form('csv-form',(element,button)=>perform(button,async()=>{
+  const file=$('#csv-file').files[0];if(!file)throw new Error('Choose a CSV file first.');
+  if(file.size>1800000)throw new Error('CSV file is too large. Use at most 1.8 MB of closed H1 data.');
+  const data={csv:await file.text(),symbol:$('#csv-symbol').value},raw=$('#csv-spec').value.trim();
+  if(raw){try{data.spec=JSON.parse(raw);}catch{throw new Error('Contract metadata must be valid JSON. No dataset was imported.');}}
+  return api('/api/market/import',data);
+},result=>`${result.bars} CSV candles imported. Verify their bid prices, UTC timestamps and contract provenance.`));
+$('#use-terminal').addEventListener('click',()=>perform($('#use-terminal'),()=>api('/api/market/use-terminal',{}),'Observed terminal history and metadata imported into research. Paper reset; bridge disarmed.'));
+for(const button of document.querySelectorAll('[data-paper]'))button.addEventListener('click',()=>{
+  if(button.dataset.paper==='step')perform(button,()=>api('/api/paper/step',{}),result=>result.complete?'Replay is complete. Reset the paper experiment to run it again.':`Advanced one historical candle. Cursor ${result.cursor??state.paper.cursor}; scope: paper only.`);
+  else {const enabled=!state.agent.automation;perform(button,()=>api('/api/automation',{enabled}),enabled?'Paper replay enabled: one historical H1 candle every two seconds.':'Paper replay paused.');}
+});
+form('paper-reset-form',(element,button)=>perform(button,()=>api('/api/paper/reset',{equity:Number($('#paper-cash').value)}),'Paper experiment reset. No broker balance or loss latch was changed.'));
+$('#risk-form').addEventListener('input',()=>$('#risk-dirty').hidden=false);
+form('risk-form',(element,button)=>perform(button,async()=>{
+  const values=Object.fromEntries([...new FormData(element)].map(([key,value])=>[key,Number(value)]));
+  const result=await api('/api/risk',values);$('#risk-dirty').hidden=true;return result;
+},'Risk policy saved for future decisions. Demo execution disarmed; native backstops remain independent.'));
+$('#emergency-stop').addEventListener('click',()=>perform($('#emergency-stop'),()=>api('/api/emergency-stop',{}),'Emergency stop latched. New entries stopped; existing broker/manual positions were not liquidated.',{priority:true}));
+form('stop-reset-form',(element,button)=>perform(button,async()=>{
+  const result=await api('/api/emergency-reset',{confirmation:$('#stop-phrase').value});$('#stop-phrase').value='';return result;
+},'Local stop cleared. Automation stays off; broker loss latches and unresolved intents remain intact.'));
+
+$('#refresh-news').addEventListener('click',()=>perform($('#refresh-news'),()=>api('/api/news/refresh',{}),result=>`Publisher refresh finished. ${result.providers.filter(p=>p.status==='ok').length}/${result.providers.length} feeds available; publication dates and provider errors are shown.`));
+for(const id of ['news-search','news-tone'])document.getElementById(id).addEventListener('input',()=>{if(state)renderNews(state);});
+form('headline-form',(element,button)=>perform(button,async()=>{
+  const article=await api('/api/news/analyze',{headline:$('#headline').value,source:$('#headline-source').value});
+  const result=$('#headline-result');result.hidden=false;result.replaceChildren(node('strong',`${article.sentiment.label.toUpperCase()} · text score ${number(article.sentiment.score,2)}`),node('p',article.interpretation),node('p','Manual source and publication date are not independently verified.'));
+  return article;
+},'Headline analyzed as untrusted text. No order authority was granted.'));
+form('calendar-form',(element,button)=>perform(button,()=>{
+  let events;try{events=JSON.parse($('#calendar-json').value);}catch{throw new Error('Enter a valid JSON array of scheduled events.');}
+  if(!Array.isArray(events))throw new Error('Scheduled events must be a JSON array.');
+  return api('/api/calendar/import',{events});
+},result=>`${result.count} scheduled events imported. Coverage remains unverified; actual and consensus values must use comparable units.`));
+
+for(const button of document.querySelectorAll('[data-prompt]'))button.addEventListener('click',()=>{$('#agent-message').value=button.dataset.prompt;$('#agent-message').focus();});
+form('agent-form',(element,button)=>perform(button,async()=>{
+  const message=$('#agent-message').value,result=await api('/api/agent/run',{message});renderAgentResponse(result,message);return result;
+},'Bounded tools completed. Expand the trace to inspect their actual results.'));
+$('#agent-message').addEventListener('keydown',event=>{if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();$('#agent-form').requestSubmit();}});
+
+let keyVisible=false;
+$('#reveal-key').addEventListener('click',()=>{
+  if(keyVisible){$('#bridge-key').value='';$('#bridge-key').type='password';$('#reveal-key').textContent='Reveal local key';$('#copy-key').disabled=true;keyVisible=false;return;}
+  perform($('#reveal-key'),async()=>{
+    const result=await api('/api/integration/key',{});$('#bridge-key').value=result.bridge_key;$('#bridge-key').type='text';$('#reveal-key').textContent='Hide local key';$('#copy-key').disabled=false;keyVisible=true;
+  },'Local key revealed for terminal setup. Keep it private and out of source control.');
+});
+$('#copy-key').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#bridge-key').value);feedback('Local bridge key copied. Keep it private.');}catch{feedback('Clipboard access is unavailable. Reveal and select the key to copy it manually.','error');}});
+form('arm-form',(element,button)=>perform(button,()=>{
+  const bridge=state.bridge;if(!bridge.connected||!bridge.account||!bridge.spec)throw new Error('No fresh observed terminal route.');
+  return api('/api/integration/arm',{account_id:bridge.account.account_id,platform:bridge.account.platform,server:bridge.account.server,symbol:bridge.spec.symbol,confirmation:$('#arm-phrase').value});
+},()=>{$('#arm-phrase').value='';return 'The matching observed demo route is armed. Independent server and native risk checks still control every entry.';}));
+$('#disarm-demo').addEventListener('click',()=>perform($('#disarm-demo'),()=>api('/api/integration/disarm',{}),'Demo entries disarmed. Existing protective stops remain with the broker.',{priority:true}));
+
+// Fetch within the authenticated session before offering a browser download.
+// This also gives expired sessions and server errors a useful, retryable surface.
+for(const link of document.querySelectorAll('a[download]'))link.addEventListener('click',async event=>{
+  event.preventDefault();
+  if(link.getAttribute('aria-busy')==='true')return;
+  link.setAttribute('aria-busy','true');
+  try {
+    let response=await fetch(link.href,{credentials:'same-origin',cache:'no-store'});
+    if(response.status===401){await bootstrap();response=await fetch(link.href,{credentials:'same-origin',cache:'no-store'});}
+    if(response.status!==200)throw new Error(`Download unavailable (${response.status}). Your browser or local security software may have blocked the file. Use the supplied source package, or retry in your normal browser.`);
+    const platform=new URL(link.href).searchParams.get('platform');
+    const filename=platform?`JoeFX-${platform}-integration.zip`:'joefx-research-export.json';
+    const blob=await response.blob();
+    if(!blob.size)throw new Error('The browser returned an empty download. No file was prepared. Retry in your normal browser or use the supplied source package.');
+    const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+    anchor.href=url;anchor.download=filename;anchor.hidden=true;document.body.append(anchor);anchor.click();anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    feedback(`${filename} prepared. Your browser controls where the file is saved.`);
+  } catch(error){feedback(error.message,'error');}
+  finally{link.removeAttribute('aria-busy');}
+});
+
+async function connect() {
+  try{await bootstrap();await refresh();}
+  catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
+}
+$('#retry').addEventListener('click',()=>connect());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy)refresh().catch(()=>{});});
+setInterval(()=>{
+  if(document.hidden||actionBusy||!state)return;
+  refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});
+},4000);
+connect();

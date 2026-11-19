@@ -1,0 +1,15 @@
+# Broker demo acceptance and release evidence
+
+These are outstanding operator/broker checks, not tests claimed to have passed in development. Do not replace them by depositing real funds. This release deliberately cannot send real-account entries.
+
+1. Verify the actual Kenyan HFM entity, selected Pro terms, account currency, platform-specific demo login/server and symbol specifications in your own client area. Do not share passwords with the web app or developer chat.
+2. Compile each EA in its platform's MetaEditor. Use the compile log rather than the process exit code alone. MT5's compiler does not compile MQ4. Copy the complete JoeFX folder with its common include, not just the single EA source file.
+3. Run the web app locally. Attach the EA to one EURUSD or ordinary XAUUSD H1 chart with demo execution **off**, add the loopback URL to MetaTrader's WebRequest allowlist, and enter the local bridge key. Check actual account/server/platform, current tick time, closed-bar times, currency, tick value, volume step, stop-distance and margin metadata in observation mode. XAUUSD247 is excluded. Use one active EA route; changing instruments must disarm execution while preserving account-wide loss latches.
+4. Confirm live-account snapshots cannot arm or receive commands, and unsupported account currencies/symbols remain observation-only. Separate MT4/MT5 accounts must never mirror a single intent accidentally.
+5. On demo only, deliberately test below-minimum size, excessive spread, missing stops, stale quotes/bars, open manual positions/pending orders, a terminal disconnect, a server restart and an acknowledgement interruption. An uncertain order must not be retried until affirmative broker evidence reconciles it. Inspect broker history and the local intent ledger together.
+6. Confirm every accepted order has its protective stop on the broker server. Exercise rejection/placed/partial-fill outcomes where the broker's demo permits them. Test the emergency stop and explicit reset; reset must not silently rearm or remove a loss latch.
+7. Test the actual bridge on a running demo terminal. MetaTrader's WebRequest is unavailable inside Strategy Tester, so the HTTP executor cannot be certified by a normal tester pass. Use the separate research engine for historical strategy experiments and preserve its assumptions.
+8. Freeze strategy code, risk settings, source data and costs before independent chronological validation. Include different market regimes, spread/fee/swap conditions, rejection rates, losing streaks and equity drawdowns. Preserve an untouched final dataset and a demo forward record. There is no universal sample size or result that guarantees future profit.
+9. Measure computer uptime, sleep/power behavior, terminal connectivity, backup recovery and operating costs. Establish a human exception/monitoring process. A web domain does not remove operational supervision.
+
+Only a separately reviewed live-execution release should consider real funds after this evidence is available. A small balance that cannot support minimum lot risk is a valid outcome requiring skipped entries, not relaxed safeguards or a profit promise.

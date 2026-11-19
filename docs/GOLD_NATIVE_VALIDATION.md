@@ -1,0 +1,18 @@
+# Gold and native adapter stage evidence
+
+Completed 19 November 2026. This stage is source/testing evidence, not broker execution or profitability certification.
+
+- Full isolated Python suite after review fixes: **114 tests passed in 58.49 seconds**. The only warning was upstream Starlette TestClient's HTTPX deprecation. Test data: `work/gold-native-review-fixes-001` outside the distributable source. The earlier stage run passed 112 tests before adding lifecycle/drawdown regressions.
+- Tests were written and observed failing before gold implementation. Regressions cover gold monetary scale for 100-ounce, 200-ounce and 1-ounce illustrative lot metadata, buy/sell costs, adverse same-bar paths, gap loss exceeding stop estimates, 2/3-digit quotes, minimum-size rejection, terminal/CSV metadata, sample switching, legacy-state preservation, stale symbol routing, shared loss latches and XAUUSD247 exclusion.
+- EURUSD regression behavior remains covered. All money calculations in the paper/backtest engines use tick-size/tick-value conversion; the forex multiplier is not applied to gold.
+- Existing SQLite version-one payloads gain missing instrument/spec/cost/policy defaults without removing news, unknown intents, bridge keys or account loss latches. A legacy-state regression verifies this.
+- An off native snapshot disarms web execution. Startup/recovery forces an off report and requires a successful server response with `armed:false`; readiness cannot silently recover an old arm. Python wire tests exercise off/ready ordering; native startup self-checks reject an off/armed contradiction. Actual MQL runtime remains unperformed.
+- Fresh review found an initialization lifecycle gap: MQL globals can survive input/symbol/timeframe reinitialization. Every JfxInit now explicitly reapplies pending disarm before any readiness/report path. A native startup check simulates two prior completed sessions; an API regression verifies repeated off reports clear each prior arm. [MetaQuotes runtime lifecycle](https://www.mql5.com/en/book/applications/runtime/runtime_lifecycle).
+- Review also reproduced a gold opening-equity dip recovering before the close: close-only drawdown was .0228%, while the opening dip was .3794%. The metric now scans ordered open/close marks and final liquidation; the chart retains one closing point per bar. The regression first failed, then passed. Intrabar tick extrema remain unavailable.
+- Actual final MQ5 compilation using the installed MetaEditor: **0 errors, 0 warnings**, X64 Regular, 12,877 ms. Log: `integrations/mt5/compile.log` (runtime build evidence, excluded from source archives).
+- Compiled EX5 SHA256: `4E884D3A9BF812B3AE2EE736C93C23302737A99E65CFCC89B7F150A5D375BF75`.
+- `python -m compileall -q joefx` passed. The compile helper now removes stale logs and verifies a fresh platform binary as well as a clean log; compiler exit status alone is not treated as proof.
+
+No broker account was logged into or connected, no orders were placed, no fake broker snapshots were posted to the actual localhost preview, and no files were committed. MT4 source is supplied but an MT4 compiler is unavailable. MQ5 compilation does not validate MT4 branches, terminal timing, broker stop acceptance, partial fills or journal recovery in a running terminal.
+
+Gold reference data and a 1,500 USD/lot static reference margin are deliberately illustrative. The current terminal contract/lot/tick/margin metadata takes precedence. Native MT5 also checks monetary loss with OrderCalcProfit. Actual spread/slippage/fees and Kenyan HFM account conditions require independent verification. Small-account entries remain skipped when minimum volume exceeds the risk budget. Real-account entry refusal remains unconditional.

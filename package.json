@@ -1,0 +1,8 @@
+{
+  "name": "joefx-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Development-only browser checks. The application has no Node.js runtime requirement.",
+  "scripts": {"test:browser": "node tests/browser_smoke.cjs"},
+  "devDependencies": {"playwright": "1.62.1", "axe-core": "4.11.0"}
+}
