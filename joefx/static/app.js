@@ -1,9 +1,9 @@
 import {$,node,text,number,money,feedback} from './ui.js';
-import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,instrumentOption} from './views.js';
+import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
 import {priceChart,equityChart} from './charts.js';
 
-let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview';
-const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
+let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
+const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
 
 async function bootstrap() {
   const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
@@ -35,7 +35,7 @@ async function refresh() {
   const serial=++requestSerial,data=await api('/api/state');
   if(serial!==requestSerial)return;
   const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
-  renderState(state,range,follow,previous);
+  renderState(state,range,follow,previous);renderScanner(state,lastScan);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
   redrawCharts();
 }
@@ -58,7 +58,9 @@ function redrawCharts() {
   requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview')priceChart(state,range,follow);if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
 }
 function showView(key,focus=true) {
-  if(!(key in views))key='overview';activeView=key;
+  if(!(key in views))key='overview';
+  if(key!==activeView)$('#feedback').hidden=true; // a result belongs to the view that produced it
+  activeView=key;
   for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
   for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
   text('page-title',views[key][0]);text('page-description',views[key][1]);text('breadcrumb',key==='overview'?'Overview':views[key][0]);
@@ -119,6 +121,16 @@ form('calendar-form',(element,button)=>perform(button,()=>{
   return api('/api/calendar/import',{events});
 },result=>`${result.count} scheduled events imported. Coverage remains unverified; actual and consensus values must use comparable units.`));
 
+form('scan-form',(element,button)=>perform(button,async()=>{
+  lastScan=await api('/api/scan',{equity:Number($('#scan-equity').value),include_backtests:$('#scan-backtests').checked});return lastScan;
+},result=>`Scanned ${result.scanned} instruments: ${result.setup_count} setups, ${result.candidates.length} within the risk budget. A screen, not an order.`));
+$('#scan-load-samples').addEventListener('click',()=>perform($('#scan-load-samples'),()=>api('/api/market/sample-all',{}),
+  result=>`${result.added} synthetic samples stored in the scanner library${result.kept_real.length?`; kept your real data for ${result.kept_real.join(', ')}`:''}. The active lab dataset is unchanged.`));
+$('#scan-board').addEventListener('click',event=>{
+  const button=event.target.closest('[data-activate]');if(!button)return;
+  perform(button,async()=>{const result=await api('/api/market/activate',{symbol:button.dataset.activate});location.hash='lab';showView('lab');return result;},
+    result=>`${result.symbol} (${result.source}) is now the lab dataset. Paper experiment reset; demo execution disarmed.`);
+});
 for(const button of document.querySelectorAll('[data-prompt]'))button.addEventListener('click',()=>{$('#agent-message').value=button.dataset.prompt;$('#agent-message').focus();});
 form('agent-form',(element,button)=>perform(button,async()=>{
   const message=$('#agent-message').value,result=await api('/api/agent/run',{message});renderAgentResponse(result,message);return result;

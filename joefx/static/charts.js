@@ -6,7 +6,9 @@ function svgNode(name, attrs = {}, content = '') {
   if (content) element.textContent = content;
   return element;
 }
-const colors = {grid:'#304049', muted:'#a4b3bc', text:'#ecf0ee', teal:'#91d4bb', gold:'#e2bb80', red:'#ec9ca7', bg:'#172127'};
+// Roles: up/down = candle direction only; ema20/ema50 = series only; cursor = live replay position.
+const colors = {grid:'#e8eaed', muted:'#6b717a', text:'#101318', up:'#0a7a4a', down:'#c42b3b', ema20:'#101318', ema50:'#3567b8', cursor:'#ff5b14', fill:'#eef0f3', label:'#101318', labelText:'#ffffff'};
+const MONO = "'IBM Plex Mono',ui-monospace,Consolas,monospace";
 function frame(target, height, label) {
   const width = Math.max(220, target.clientWidth), svg = svgNode('svg', {viewBox:`0 0 ${width} ${height}`, 'aria-hidden':'true'});
   target.setAttribute('aria-label', label); target.replaceChildren(svg);
@@ -26,33 +28,33 @@ export function priceChart(state, range = 60, follow = false) {
   const x=i=>left+pw*(i+.5)/bars.length, y=value=>top+(high-value)/(high-low)*ph;
   for(let i=0;i<5;i++) {
     const value=low+(high-low)*i/4, py=y(value);
-    svg.append(svgNode('line',{x1:left,y1:py,x2:width-right,y2:py,stroke:colors.grid,'stroke-width':.7,'stroke-dasharray':'3 4'}));
-    svg.append(svgNode('text',{x:width-right+8,y:py+4,fill:colors.muted,'font-size':10,'font-family':'Consolas,monospace'},number(value,digits)));
+    svg.append(svgNode('line',{x1:left,y1:py,x2:width-right,y2:py,stroke:colors.grid,'stroke-width':1}));
+    svg.append(svgNode('text',{x:width-right+8,y:py+4,fill:colors.muted,'font-size':10,'font-family':MONO},number(value,digits)));
   }
   const ticks=width<400?2:width<650?3:4;
   for(let i=0;i<ticks;i++) {
     const index=Math.round((bars.length-1)*i/(ticks-1)), px=x(index);
     const stamp=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',hour:'2-digit',hourCycle:'h23'}).format(new Date(bars[index].time));
-    svg.append(svgNode('text',{x:Math.max(5,Math.min(width-right-66,px-25)),y:height-10,fill:colors.muted,'font-size':9},stamp));
+    svg.append(svgNode('text',{x:Math.max(5,Math.min(width-right-66,px-25)),y:height-10,fill:colors.muted,'font-size':10,'font-family':MONO},stamp));
   }
   const candleWidth=Math.max(1,Math.min(8,pw/bars.length*.58));
   bars.forEach((bar,i)=>{
-    const color=bar.close>=bar.open?colors.teal:colors.red;
+    const color=bar.close>=bar.open?colors.up:colors.down;
     svg.append(svgNode('line',{x1:x(i),y1:y(bar.high),x2:x(i),y2:y(bar.low),stroke:color,'stroke-width':1}));
-    svg.append(svgNode('rect',{x:x(i)-candleWidth/2,y:Math.min(y(bar.open),y(bar.close)),width:candleWidth,height:Math.max(1,Math.abs(y(bar.close)-y(bar.open))),fill:color,opacity:.8}));
+    svg.append(svgNode('rect',{x:x(i)-candleWidth/2,y:Math.min(y(bar.open),y(bar.close)),width:candleWidth,height:Math.max(1,Math.abs(y(bar.close)-y(bar.open))),fill:color}));
   });
-  for(const [key,color] of [['ema20',colors.teal],['ema50',colors.gold]]) {
+  for(const [key,color] of [['ema20',colors.ema20],['ema50',colors.ema50]]) {
     const points=bars.map((bar,i)=>{const value=series.get(bar.time)?.[key];return Number.isFinite(value)?`${x(i)},${y(value)}`:null;}).filter(Boolean);
-    if(points.length) svg.append(svgNode('polyline',{points:points.join(' '),fill:'none',stroke:color,'stroke-width':1.4}));
+    if(points.length) svg.append(svgNode('polyline',{points:points.join(' '),fill:'none',stroke:color,'stroke-width':1.25}));
   }
   const cursorTime=all[Math.max(0,Math.min(cursor-1,all.length-1))].time, ci=bars.findIndex(bar=>bar.time===cursorTime);
-  if(ci>=0) svg.append(svgNode('line',{x1:x(ci),y1:top,x2:x(ci),y2:height-bottom,stroke:colors.gold,'stroke-width':1,'stroke-dasharray':'3 4'}));
+  if(ci>=0) svg.append(svgNode('line',{x1:x(ci),y1:top,x2:x(ci),y2:height-bottom,stroke:colors.cursor,'stroke-width':1.5}));
   const last=bars.at(-1), lastY=y(last.close);
-  svg.append(svgNode('line',{x1:left,y1:lastY,x2:width-right,y2:lastY,stroke:colors.teal,'stroke-width':.8,'stroke-dasharray':'2 4',opacity:.6}));
-  svg.append(svgNode('rect',{x:width-right+3,y:lastY-9,width:right-5,height:18,fill:'#274b3e',rx:2}));
-  svg.append(svgNode('text',{x:width-right+8,y:lastY+3,fill:'#d8f3e6','font-size':10,'font-family':'Consolas,monospace'},number(last.close,digits)));
+  svg.append(svgNode('line',{x1:left,y1:lastY,x2:width-right,y2:lastY,stroke:colors.label,'stroke-width':.75,'stroke-dasharray':'2 3'}));
+  svg.append(svgNode('rect',{x:width-right+3,y:lastY-9,width:right-5,height:18,fill:colors.label}));
+  svg.append(svgNode('text',{x:width-right+8,y:lastY+3,fill:colors.labelText,'font-size':10,'font-family':MONO,'font-weight':500},number(last.close,digits)));
   const cross=svgNode('g',{'visibility':'hidden'}), line=svgNode('line',{y1:top,y2:height-bottom,stroke:colors.muted,'stroke-dasharray':'2 3'});
-  const tip=svgNode('text',{x:left+4,y:11,fill:colors.text,'font-size':9,'font-family':'Consolas,monospace'}); cross.append(line,tip);svg.append(cross);
+  const tip=svgNode('text',{x:left+4,y:11,fill:colors.text,'font-size':10,'font-family':MONO}); cross.append(line,tip);svg.append(cross);
   const hit=svgNode('rect',{x:left,y:top,width:pw,height:ph,fill:'transparent'}); svg.append(hit);
   hit.addEventListener('pointermove',event=>{const rect=svg.getBoundingClientRect(),px=(event.clientX-rect.left)*width/rect.width,index=Math.max(0,Math.min(bars.length-1,Math.floor((px-left)/pw*bars.length))),bar=bars[index];line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));tip.textContent=`${date(bar.time,true)} · O ${number(bar.open,digits)} H ${number(bar.high,digits)} L ${number(bar.low,digits)} C ${number(bar.close,digits)}`;cross.setAttribute('visibility','visible');});
   hit.addEventListener('pointerleave',()=>cross.setAttribute('visibility','hidden'));
@@ -65,10 +67,10 @@ export function equityChart(curve) {
   const right=70,left=4,top=16,bottom=26,pw=width-left-right,ph=h-top-bottom;
   let min=Math.min(...curve.map(x=>x.equity)),max=Math.max(...curve.map(x=>x.equity));const padding=(max-min||Math.max(1,max*.001))*.15;min-=padding;max+=padding;
   const x=i=>left+pw*i/Math.max(1,curve.length-1),y=value=>top+(max-value)/(max-min)*ph;
-  for(let i=0;i<4;i++){const value=min+(max-min)*i/3;svg.append(svgNode('line',{x1:left,y1:y(value),x2:width-right,y2:y(value),stroke:colors.grid,'stroke-dasharray':'3 4'}));svg.append(svgNode('text',{x:width-right+8,y:y(value)+4,fill:colors.muted,'font-size':10},number(value,2)));}
+  for(let i=0;i<4;i++){const value=min+(max-min)*i/3;svg.append(svgNode('line',{x1:left,y1:y(value),x2:width-right,y2:y(value),stroke:colors.grid}));svg.append(svgNode('text',{x:width-right+8,y:y(value)+4,fill:colors.muted,'font-size':10,'font-family':MONO},number(value,2)));}
   const points=curve.map((p,i)=>`${x(i)},${y(p.equity)}`).join(' ');
-  svg.append(svgNode('polygon',{points:`${left},${h-bottom} ${points} ${width-right},${h-bottom}`,fill:'#244538',opacity:.4}));
-  svg.append(svgNode('polyline',{points,stroke:colors.teal,'stroke-width':1.7,fill:'none'}));
-  svg.append(svgNode('text',{x:left,y:h-5,fill:colors.muted,'font-size':9},date(curve[0].time,true)));
-  if(width>380)svg.append(svgNode('text',{x:width-right,y:h-5,'text-anchor':'end',fill:colors.muted,'font-size':9},date(curve.at(-1).time,true)));
+  svg.append(svgNode('polygon',{points:`${left},${h-bottom} ${points} ${width-right},${h-bottom}`,fill:colors.fill}));
+  svg.append(svgNode('polyline',{points,stroke:colors.text,'stroke-width':1.5,fill:'none'}));
+  svg.append(svgNode('text',{x:left,y:h-5,fill:colors.muted,'font-size':10,'font-family':MONO},date(curve[0].time,true)));
+  if(width>380)svg.append(svgNode('text',{x:width-right,y:h-5,'text-anchor':'end',fill:colors.muted,'font-size':10,'font-family':MONO},date(curve.at(-1).time,true)));
 }

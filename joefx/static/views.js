@@ -239,3 +239,49 @@ export function renderState(state,range,follow,previousSymbol) {
   text('ollama-status',state.agent.ollama.configured?'A local model identifier is configured. Ask for an “Ollama summary” to request bounded, read-only prose.':'Not configured. Deterministic tools work without a model or paid API.');
   renderOverview(state,range,follow);renderLab(state);renderNews(state);renderRisk(state);renderBridge(state);
 }
+
+// ---- Instrument scanner ------------------------------------------------------
+const kindLabel={synthetic:'SYNTHETIC',csv:'CSV',terminal:'TERMINAL'};
+function setupText(row) {
+  if(!row.setups.length)return node('span','—','muted');
+  const wrap=node('span','','setup-list');
+  for(const setup of row.setups) wrap.append(tag(`${setup.strategy} ${setup.side}`.toUpperCase(),setup.risk.accepted?'teal':''));
+  return wrap;
+}
+function riskCell(row) {
+  if(row.min_lot_stop_risk_usd==null)return '—';
+  return node('span',`${money(row.min_lot_stop_risk_usd)} / ${money(row.risk_budget_usd)}`,`mono ${row.min_lot_affordable?'positive':'negative'}`);
+}
+function backtestCell(row) {
+  const entries=Object.entries(row.backtests||{});
+  if(!entries.length)return node('span','not run','muted');
+  return node('span',entries.map(([name,b])=>`${name[0].toUpperCase()} ${b.out_of_sample.return_pct>0?'+':''}${number(b.out_of_sample.return_pct,1)}%`).join('  '),'mono small');
+}
+export function renderScanner(state,scan) {
+  const library=state.library||[],real=library.filter(x=>x.kind!=='synthetic').length;
+  text('scan-library',`${library.length} of ${state.instrument_options.length} instruments have data in the local library (${real} CSV/terminal, ${library.length-real} synthetic). Demo execution stays limited to EURUSD and XAUUSD.`);
+  const equity=$('#scan-equity');if(equity&&!equity.value)equity.value=Math.round(state.account.equity);
+  if(!scan){table('scan-board','Market board',[],[],'Run a scan to see every instrument in the library on one board.');table('scan-candidates','Candidates',[],[],'No scan yet.');return;}
+  text('scan-generated',`Scanned ${date(scan.generated_at,true)} · ${money(scan.equity)} equity · ${number(scan.risk_per_trade_pct,2)}% risk`);
+  text('scan-candidate-count',`${scan.candidates.length} OF ${scan.setup_count} SETUPS`);
+  $('#scan-candidate-count').className=`tag ${scan.candidates.length?'teal':''}`;
+  const cheapest=scan.cheapest_min_lot;
+  text('scan-summary',`${scan.scanned} instruments scanned${scan.synthetic_count?` · ${scan.synthetic_count} synthetic (mechanics only, not market signals)`:''} · ${scan.setup_count} closed-bar setups · ${scan.min_lot_affordable.length} instruments where a minimum-lot 2×ATR stop fits the budget${cheapest?` · cheapest: ${cheapest.symbol} at ${money(cheapest.risk_usd)}`:''}.`);
+  text('scan-warning',`${scan.ordering} ${scan.warning}`);
+  table('scan-candidates','Setups that fit the risk budget',[
+    {label:'Instrument',value:c=>node('strong',c.symbol)},{label:'Strategy',value:c=>human(c.strategy)},
+    {label:'Side',value:c=>tag(c.side.toUpperCase(),c.side==='buy'?'teal':'red')},{label:'Lots',value:c=>number(c.volume,2),className:'mono'},
+    {label:'Stop risk',value:c=>money(c.risk_cash),className:'mono'},{label:'Data',value:c=>tag(kindLabel[c.source_kind]||c.source_kind,c.source_kind==='synthetic'?'amber':'')},
+    {label:'Holdout return',value:c=>c.out_of_sample_return_pct==null?'—':`${number(c.out_of_sample_return_pct,2)}%`,className:'mono'},
+    {label:'Demo route',value:c=>c.demo_execution?'EURUSD/XAUUSD bridge':'Research only'}],
+    scan.candidates,`No setup fits ${money(scan.equity*scan.risk_per_trade_pct/100)} of stop risk at this equity. Minimum lots are never rounded up.`);
+  table('scan-board','Every scanned instrument',[
+    {label:'Instrument',value:r=>{const cell=node('span','','board-symbol');cell.append(node('strong',r.symbol),node('small',r.name));return cell;}},
+    {label:'Data',value:r=>{const cell=node('span','','board-data');cell.append(tag(kindLabel[r.source_kind]||r.source_kind,r.source_kind==='synthetic'?'amber':''),node('small',`${r.bars} bars · ends ${date(r.last_time,true)}`));return cell;}},
+    {label:'Last',value:r=>number(r.close,instrumentOption(state,r.symbol)?.reference_spec.digits??5),className:'mono num'},
+    {label:'ATR %',value:r=>r.atr_pct==null?'—':number(r.atr_pct,3),className:'mono num'},
+    {label:'Regime',value:r=>human(r.regime)},{label:'Setups',value:setupText},
+    {label:'Min-lot risk / budget',value:riskCell},{label:'Holdout T · B · R',value:backtestCell},
+    {label:'',value:r=>{const button=node('button','Open in lab','text-button');button.type='button';button.dataset.activate=r.symbol;button.setAttribute('aria-label',`Open ${r.symbol} in the strategy lab`);return button;}}],
+    scan.results,'The library is empty.');
+}

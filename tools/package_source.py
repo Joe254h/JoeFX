@@ -14,7 +14,7 @@ SKIP_DIRS = {'.git', '.venv', '.runtime', '.pytest_cache', '__pycache__',
              'node_modules', 'test-results', 'htmlcov', '.mypy_cache', '.ruff_cache'}
 SOURCE_EXTENSIONS = {'.py', '.js', '.mjs', '.cjs', '.html', '.css', '.svg', '.md',
                      '.txt', '.json', '.ps1', '.cmd', '.mq4', '.mq5', '.mqh',
-                     '.csv', '.yml', '.yaml', '.toml', '.ini', '.png'}
+                     '.csv', '.yml', '.yaml', '.toml', '.ini', '.png', '.woff2'}
 
 
 def source_files(root: Path):
