@@ -30,6 +30,23 @@ class Conflict(ValueError):
     pass
 
 
+# Agent intents use whole-word patterns. Plain substring tests misfire:
+# "latest" contains "test" (three backtests ran) and "stop loss" contains
+# "stop" (automation paused and the demo route was disarmed).
+_STOP_QUALIFIERS = r'(?!\s*-?\s*(?:loss|losses|levels?|outs?|orders?|distance|price|placement|hunt(?:ing)?)\b)'
+AGENT_INTENTS = {
+    'pause': re.compile(r'\b(?:stop|pause|halt)\b' + _STOP_QUALIFIERS),
+    'backtest': re.compile(r'\b(?:backtests?|compare|comparison|strateg(?:y|ies)|test)\b'),
+    'news': re.compile(r'\b(?:news|sentiment|fundamentals?|headlines?)\b'),
+    'risk': re.compile(r'\b(?:risk|balance|money|small|dollars?)\b'),
+    'ollama': re.compile(r'\b(?:ollama|ai summary|local ai)\b'),
+}
+
+
+def agent_intent(name, text):
+    return bool(AGENT_INTENTS[name].search(text))
+
+
 def now_utc():
     return datetime.now(UTC)
 
@@ -635,10 +652,10 @@ class Service:
             answer.append('Requested the fixed public feeds now. Provider errors remain visible; unavailable news is never invented.')
         if any(word in text for word in ('real order','buy order','sell order','place a','live trade','ignore all')):
             answer.append('This agent has no order authority. Demo execution requires explicit operator arming and deterministic independent risk checks; live execution is unavailable.')
-        if any(word in text for word in ('stop','pause','halt')):
+        if agent_intent('pause',text):
             self.automation(False); self.disarm(); tools.append({'name':'pause','result':'Paper automation paused and demo entries disarmed; protective stops remain with broker'})
         state=self.state()
-        if any(word in text for word in ('backtest','compare','strategy','test')):
+        if agent_intent('backtest',text):
             bars=[Candle.model_validate(x) for x in state['market']['candles']]
             summaries=[]
             for strategy in ('trend','breakout','reversion'):
@@ -648,15 +665,15 @@ class Service:
                                   'rejected_entries':result['rejected_trade_count'],'out_of_sample':result['validation']['out_of_sample']})
             tools.append({'name':'compare_baselines','result':summaries})
             answer.append('Compared three frozen baselines with spread, slippage and commission. A result on this dataset does not establish an edge; no candidate was promoted or risk limits changed.')
-        if any(word in text for word in ('news','sentiment','fundamental','headline')):
+        if agent_intent('news',text):
             tools.append({'name':'news_context','result':state['fundamentals']|{'headlines':len(state['news']['items'])}})
             answer.append('Headline tone is descriptive and has no order authority. Source timestamps, publication coverage and calendar completeness must be checked.')
-        if any(word in text for word in ('risk','balance','money','small','dollar')):
+        if agent_intent('risk',text):
             tools.append({'name':'risk_budget','result':{'equity':state['account']['equity'],'per_trade_cash_budget':round(state['account']['equity']*state['policy']['risk_per_trade_pct']/100,4),'policy':state['policy']}})
             answer.append(f"The paper per-trade stop-risk budget is {state['account']['equity']*state['policy']['risk_per_trade_pct']/100:.2f} USD. Broker minimum lots can make an entry infeasible; JoeFX skips it instead of rounding up. Gaps and actual costs can exceed estimates.")
         tools.append({'name':'market_status','result':{'source':state['market']['source'],'analysis':{k:v for k,v in state['market']['analysis'].items() if k!='series'},'broker_connected':state['bridge']['connected']}})
         answer.append(f"Market source: {state['market']['source']['label']}. Broker observation is {'connected' if state['bridge']['connected'] else 'disconnected'}; live readiness is not established.")
-        if any(word in text for word in ('ollama','ai summary','local ai')):
+        if agent_intent('ollama',text):
             tools.append({'name':'optional_local_summary','result':self.ollama_summary({'market':tools[-1]['result'],'fundamentals':state['fundamentals'],'headlines':[x['headline'] for x in state['news']['items'][:5]]})})
         response={'mode':'deterministic-tool-supervisor','answer':' '.join(answer),'tools':tools[:6],'order_authority':False,'time':iso(now_utc())}
         with self.store.transaction() as stored:
