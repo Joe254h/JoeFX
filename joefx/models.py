@@ -45,6 +45,19 @@ class MarketSample(FiniteModel):
     symbol: ResearchSymbol
 
 
+class ForecastRequest(FiniteModel):
+    symbol: ResearchSymbol | None = None
+    horizon: int = Field(default=24, ge=1, le=48)
+    samples: int = Field(default=16, ge=2, le=64)
+
+
+class ForecastEvaluateRequest(FiniteModel):
+    symbol: ResearchSymbol | None = None
+    horizon: int = Field(default=12, ge=1, le=48)
+    samples: int = Field(default=8, ge=2, le=64)
+    cuts: int = Field(default=8, ge=2, le=30)
+
+
 class ScanRequest(FiniteModel):
     equity: float | None = Field(default=None, ge=1, le=100_000_000)
     include_backtests: StrictBool = True

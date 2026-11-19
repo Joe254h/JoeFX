@@ -220,6 +220,28 @@ function renderObservedBroker(state) {
   ],bridge.positions,account?'No positions reported by this snapshot. Absence alone does not resolve unknown intents.':'No terminal positions observed. Connect in observation mode first.');
 }
 
+export function renderForecast(state) {
+  const status=state.forecast_status,f=state.forecast,e=state.forecast_eval,available=status?.available;
+  for(const id of ['forecast-run','forecast-evaluate'])$('#'+id).disabled=!available;
+  if(!available){
+    text('forecast-status','NOT INSTALLED');$('#forecast-status').className='tag';
+    text('forecast-headline',`Optional. Missing: ${status?.missing?.join(', ')||'unknown'}. ${status?.install||''}`);
+    table('forecast-steps','Forecast',[],[],'Kronos is free and open-weights (MIT). It runs on CPU once PyTorch is installed.');
+    text('forecast-warning','Forecasts are research output with no order authority.');definitions('forecast-eval',[]);return;
+  }
+  const stale=f&&f.symbol!==state.market.symbol;
+  text('forecast-status',!f?'READY':stale?`OTHER SYMBOL · ${f.symbol}`:`${f.model.toUpperCase()} · ${f.samples} PATHS`);
+  $('#forecast-status').className=`tag ${f&&!stale?'teal':''}`;
+  text('forecast-headline',f?`${f.symbol}: ${f.headline}${f.data_source?.kind==='synthetic'?' · synthetic data (demonstration only)':''}`:'Ready. Run a forecast for the active dataset.');
+  table('forecast-steps','Percentiles across sampled paths',[
+    {label:'Ahead',value:r=>`${r.bars_ahead}h`},{label:'Bar (UTC)',value:r=>date(r.time,true)},
+    {label:'P10',value:r=>number(r.p10,state.market.spec.digits),className:'mono num'},{label:'Median',value:r=>number(r.median,state.market.spec.digits),className:'mono num'},
+    {label:'P90',value:r=>number(r.p90,state.market.spec.digits),className:'mono num'},{label:'Paths above last',value:r=>`${Math.round(r.prob_above_last_close*100)}%`,className:'mono num'},
+    {label:'Median move',value:r=>r.median_move_atr==null?'—':`${r.median_move_atr>0?'+':''}${number(r.median_move_atr,2)} ATR`,className:'mono num'}],f&&!stale?f.steps:[],'No forecast for the active dataset yet.');
+  definitions('forecast-eval',e?[['Skill check',e.verdict],['Skill vs no-change',e.skill_vs_naive==null?'—':number(e.skill_vs_naive,2)],['Direction hit rate',e.direction_hit_rate==null?'—':`${Math.round(e.direction_hit_rate*100)}%`],['80% band coverage',`${Math.round(e.band_coverage_80*100)}% (ideal ≈ 80%)`],['Cut points',`${e.cuts} × ${e.horizon}h on ${e.symbol}`]]:[['Skill check','Not run. A forecast that does not beat “no change” is noise.']]);
+  text('forecast-warning',f?.warning||'Kronos output is a sampled model forecast, not a signal.');
+}
+
 export function renderAgentResponse(response,message) {
   const target=$('#agent-result');target.hidden=false;target.dataset.ready='true';target.replaceChildren(node('p',message,'user-message'),tag('no order authority','teal'),node('p',response.answer));
   for(const tool of response.tools) {const item=node('details');item.append(node('summary',tool.name),node('pre',JSON.stringify(tool.result,null,2)));target.append(item);}
@@ -227,7 +249,7 @@ export function renderAgentResponse(response,message) {
 }
 
 export function renderState(state,range,follow,previousSymbol) {
-  configureForms(state,previousSymbol);
+  configureForms(state,previousSymbol);renderForecast(state);
   text('local-status','Local server online');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
   text('terminal-status',state.bridge.connected?`${state.bridge.account.platform} · ${state.bridge.spec?.symbol} observed`:'Terminal disconnected');
   text('instrument-badge',`Research: ${state.market.symbol}`);$('#instrument-badge').className=`instrument-badge ${instrumentOption(state,state.market.symbol)?.kind==='metal'?'gold':''}`;
@@ -236,7 +258,8 @@ export function renderState(state,range,follow,previousSymbol) {
   text('last-sync',`State refreshed ${new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date())} UTC`);
   $('#emergency-stop').disabled=false;
   $('#emergency-stop').classList.toggle('latched',state.kill_switch);
-  text('ollama-status',state.agent.ollama.configured?'A local model identifier is configured. Ask for an “Ollama summary” to request bounded, read-only prose.':'Not configured. Deterministic tools work without a model or paid API.');
+  const llm=state.agent.ollama;
+  text('ollama-status',llm.configured?`${llm.backend==='openai-compatible'?`Local endpoint ${llm.endpoint} (model ${llm.model})`:`Ollama model ${llm.model}`} is configured. Ask for an “AI summary” or a “bull and bear committee” to get bounded, read-only prose.`:(llm.problem||'Not configured. Deterministic tools work without a model or paid API. Free options: FreeLLMAPI or Ollama on this computer.'));
   renderOverview(state,range,follow);renderLab(state);renderNews(state);renderRisk(state);renderBridge(state);
 }
 

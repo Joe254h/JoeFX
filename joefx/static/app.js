@@ -1,6 +1,6 @@
 import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
-import {priceChart,equityChart} from './charts.js';
+import {priceChart,equityChart,forecastChart} from './charts.js';
 
 let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
 const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
@@ -55,7 +55,7 @@ async function perform(button,task,message,{priority=false}={}) {
   }
 }
 function redrawCharts() {
-  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview')priceChart(state,range,follow);if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
+  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview'){priceChart(state,range,follow);forecastChart(state);}if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
 }
 function showView(key,focus=true) {
   if(!(key in views))key='overview';
@@ -121,6 +121,9 @@ form('calendar-form',(element,button)=>perform(button,()=>{
   return api('/api/calendar/import',{events});
 },result=>`${result.count} scheduled events imported. Coverage remains unverified; actual and consensus values must use comparable units.`));
 
+form('forecast-form',(element,button)=>perform(button,()=>api('/api/forecast',{horizon:Number($('#forecast-horizon').value),samples:Number($('#forecast-samples').value)}),
+  result=>`Kronos ${result.model}: ${result.headline}. Research output only; check its skill before giving it weight.`));
+$('#forecast-evaluate').addEventListener('click',()=>perform($('#forecast-evaluate'),()=>api('/api/forecast/evaluate',{}),result=>`${result.verdict} (skill ${result.skill_vs_naive}).`));
 form('scan-form',(element,button)=>perform(button,async()=>{
   lastScan=await api('/api/scan',{equity:Number($('#scan-equity').value),include_backtests:$('#scan-backtests').checked});return lastScan;
 },result=>`Scanned ${result.scanned} instruments: ${result.setup_count} setups, ${result.candidates.length} within the risk budget. A screen, not an order.`));
@@ -207,6 +210,7 @@ function openStream() {
   stream.addEventListener('library',scheduleRefresh);
   stream.addEventListener('quote',onQuote);
   stream.addEventListener('replay',onReplay);
+  stream.addEventListener('forecast',event=>{const f=JSON.parse(event.data).data;text('live-replay',`Kronos · ${f.symbol} · ${f.headline}`);scheduleRefresh();});
   stream.addEventListener('scan',event=>{const s=JSON.parse(event.data).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);});
   stream.onerror=()=>{
     setLive(false,'Reconnecting');
