@@ -10,14 +10,15 @@ import time
 from typing import Literal
 import zipfile
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .core import RiskPolicy
 from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, DatasetRequest, EmergencyReset, MarketImport, MarketSample, NewsRequest, PaperReset, ScanRequest, Snapshot
+from .events import stream_events
 from .service import Conflict, Service
 
 logger=logging.getLogger('joefx')
@@ -134,6 +135,7 @@ def create_app(data_dir=None,testing=False):
                 await automation_tick(service)
         task=None if testing else asyncio.create_task(automation_loop())
         yield
+        service.events.close()  # end open SSE streams so shutdown is not held open
         if task:
             task.cancel()
             with suppress(asyncio.CancelledError):await task
@@ -166,6 +168,15 @@ def create_app(data_dir=None,testing=False):
         return response
     @app.get('/api/state')
     def state():return service.state()
+    @app.get('/api/stream')
+    async def stream(max_events:int=Query(default=0,ge=0,le=10_000)):
+        # Server-Sent Events. The session check in LocalSecurity already ran;
+        # streams end after 30 minutes so EventSource reconnects and rechecks it.
+        queue=service.events.subscribe()
+        hello={'revision':service.store.revision,'subscribers':service.events.subscriber_count,
+               'events':['state','quote','replay','scan','library'],'authority':'notifications only; no commands'}
+        return StreamingResponse(stream_events(service.events,queue,hello,max_events=max_events),
+                                 media_type='text/event-stream',headers={'X-Accel-Buffering':'no'})
     @app.post('/api/backtest')
     def backtest(body:BacktestRequest):return service.backtest(body)
     @app.post('/api/market/import')

@@ -15,6 +15,7 @@ from .news import LICENSED, PROVIDERS, analyze_headline, refresh_feeds
 from .models import NewsRequest
 from .storage import Store
 from .scanner import scan_datasets
+from .events import EventHub
 
 UTC=timezone.utc
 MAGIC=760091
@@ -260,6 +261,8 @@ def scan_answer(scan):
 class Service:
     def __init__(self,data_dir):
         self.store=Store(data_dir)
+        self.events=EventHub()
+        self.store.on_commit=lambda revision:self.events.publish('state',{'revision':revision})
         with self.store.transaction() as state:
             if not state:
                 state.update(default_state())
@@ -393,6 +396,7 @@ class Service:
             added.append(symbol)
         with self.store.transaction() as state:
             audit(state,'library_samples_loaded',{'count':len(added),'note':'Scanner library only; active dataset, paper and broker unchanged'})
+        self.events.publish('library',{'count':len(self.store.dataset_index())})
         return {'ok':True,'added':len(added),'kept_real':sorted(s for s,k in existing.items() if k in ('csv','terminal'))}
 
     def activate_dataset(self,symbol):
@@ -416,6 +420,8 @@ class Service:
         with self.store.transaction() as state:
             event_log(state,'instrument_scan',{'scanned':result['scanned'],'setups':result['setup_count'],
                 'candidates':[f"{c['symbol']} {c['strategy']} {c['side']}" for c in result['candidates'][:10]],'order_authority':False})
+        self.events.publish('scan',{k:result[k] for k in ('generated_at','scanned','setup_count','synthetic_count','equity')}
+                            |{'candidates':len(result['candidates'])})
         return result
 
     def reset_paper(self,equity):
@@ -570,7 +576,12 @@ class Service:
                 decision['reason']='Paper account became insolvent after adverse execution; replay automation halted'
             event_log(state,'paper_step',decision)
             if paper['cursor']==len(bars):state['agent']['automation']=False
-            return {'ok':True,'advanced':True,'cursor':paper['cursor'],'decision':deepcopy(decision),'equity':paper['equity']}
+            replay={'symbol':state['market']['symbol'],'cursor':paper['cursor'],'bars':len(bars),
+                    'candle':bar.model_dump(mode='json'),'equity':paper['equity'],'balance':paper['balance'],
+                    'side':decision['signal']['side'],'accepted':bool(decision.get('risk',{}).get('accepted')),
+                    'automation':state['agent']['automation']}
+        self.events.publish('replay',replay)
+        return {'ok':True,'advanced':True,'cursor':replay['cursor'],'decision':deepcopy(decision),'equity':replay['equity']}
 
     def calendar_import(self,request):
         events=[]
@@ -633,7 +644,13 @@ class Service:
             expire_leases(state,at)
             # Do not replace an explicitly imported lab dataset with a different terminal account silently.
             state['bridge']['last_decision']={'time':iso(at),'reasons':bridge_gates(state,snap,at)}
-            return {'ok':True,'kill_switch':state['kill_switch'] or baseline['locked'],'armed':state['bridge']['armed'] is not None}
+            result={'ok':True,'kill_switch':state['kill_switch'] or baseline['locked'],'armed':state['bridge']['armed'] is not None}
+        quote=snap['quote']
+        self.events.publish('quote',{'symbol':snap['spec']['symbol'],'canonical':canonical_symbol(snap['spec']['symbol']),
+            'bid':quote['bid'],'ask':quote['ask'],'spread':round(quote['ask']-quote['bid'],10),'digits':snap['spec']['digits'],
+            'quote_time':quote['time'],'received_at':iso(at),'platform':snap['account']['platform'],
+            'equity':snap['account']['equity'],'currency':snap['account']['currency'],'armed':result['armed']})
+        return result
 
     def arm(self,request):
         with self.store.transaction() as state:

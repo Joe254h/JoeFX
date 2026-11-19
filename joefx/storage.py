@@ -4,12 +4,18 @@ import json
 from pathlib import Path
 import secrets
 import sqlite3
+import threading
 
 
 class Store:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
+        # Called with the new revision after each committed state change; the
+        # service uses it to stream a 'state' event to connected browsers.
+        self.on_commit = None
+        self.revision = 0
+        self._revision_lock = threading.Lock()
         self.path = self.directory / 'joefx.sqlite3'
         # sqlite3's context manager commits but never closes; close explicitly.
         db = sqlite3.connect(self.path)
@@ -78,9 +84,16 @@ class Store:
             payload = json.dumps(state, allow_nan=False, separators=(',', ':'))
             # Read-only transactions (every 4-second UI poll) used to rewrite
             # and fsync the whole state blob. Skip the write when unchanged.
-            if payload != original:
+            changed = payload != original
+            if changed:
                 db.execute('INSERT INTO state(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (payload,))
             db.commit()
+            if changed:
+                with self._revision_lock:
+                    self.revision += 1
+                    revision = self.revision
+                if self.on_commit:
+                    self.on_commit(revision)
         except Exception:
             db.rollback()
             raise

@@ -1,4 +1,4 @@
-import {$,node,text,number,feedback} from './ui.js';
+import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,instrumentOption} from './views.js';
 import {priceChart,equityChart} from './charts.js';
 
@@ -34,7 +34,7 @@ async function api(path,body,renew=true) {
 async function refresh() {
   const serial=++requestSerial,data=await api('/api/state');
   if(serial!==requestSerial)return;
-  const previous=state?.market.symbol;state=data;
+  const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
   renderState(state,range,follow,previous);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
   redrawCharts();
@@ -161,14 +161,56 @@ for(const link of document.querySelectorAll('a[download]'))link.addEventListener
   finally{link.removeAttribute('aria-busy');}
 });
 
+// ---- Live data stream (Server-Sent Events) --------------------------------
+// The server pushes small notifications; the UI refetches /api/state only when
+// a 'state' event says something changed. Polling is the fallback when the
+// stream is down. Stream events are notifications only and carry no authority.
+let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
+function setLive(live,label) {
+  streamLive=live;const element=$('#stream-status');if(!element)return;
+  element.dataset.live=String(live);text('stream-status-text',label||(live?'Live':'Polling'));
+}
+function scheduleRefresh() {
+  if(refreshTimer)return;
+  refreshTimer=setTimeout(()=>{refreshTimer=null;if(!actionBusy&&!document.hidden)refresh().catch(()=>{});},350);
+}
+function tick(id,value){const element=document.getElementById(id);if(!element)return;element.textContent=value;element.classList.remove('flash');void element.offsetWidth;element.classList.add('flash');}
+function onQuote(event) {
+  const q=JSON.parse(event.data).data,digits=q.digits??5;
+  tick('live-quote-symbol',q.symbol);tick('live-quote-bid',number(q.bid,digits));tick('live-quote-ask',number(q.ask,digits));
+  text('live-quote-meta',`${q.platform} · spread ${number(q.spread,digits)} · ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
+  $('#live-quote')?.removeAttribute('data-empty');
+}
+function onReplay(event) {
+  const r=JSON.parse(event.data).data;
+  text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars} · equity ${money(r.equity)}${r.side!=='hold'?` · ${r.side.toUpperCase()} setup${r.accepted?' taken':' skipped'}`:''}`);
+}
+function openStream() {
+  if(!('EventSource' in window))return;
+  stream?.close();stream=new EventSource('/api/stream');
+  stream.addEventListener('hello',()=>{setLive(true);scheduleRefresh();});
+  stream.addEventListener('state',scheduleRefresh);
+  stream.addEventListener('library',scheduleRefresh);
+  stream.addEventListener('quote',onQuote);
+  stream.addEventListener('replay',onReplay);
+  stream.addEventListener('scan',event=>{const s=JSON.parse(event.data).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);});
+  stream.onerror=()=>{
+    setLive(false,'Reconnecting');
+    // CLOSED usually means the session expired (401): renew it, then reopen.
+    if(stream.readyState===EventSource.CLOSED)setTimeout(()=>bootstrap().then(openStream).catch(()=>setLive(false,'Polling')),3000);
+  };
+}
+
 async function connect() {
-  try{await bootstrap();await refresh();}
+  try{await bootstrap();await refresh();openStream();}
   catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
 }
 $('#retry').addEventListener('click',()=>connect());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy)refresh().catch(()=>{});});
 setInterval(()=>{
   if(document.hidden||actionBusy||!state)return;
+  // While streaming, only a slow safety refresh; otherwise poll every 4 s.
+  if(streamLive&&Date.now()-lastRefreshAt<60000)return;
   refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});
 },4000);
 connect();
