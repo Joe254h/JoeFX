@@ -214,6 +214,7 @@ td.num { text-align: right; }
 /* ---- Notices & feedback ------------------------------------------------ */
 .notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; background: var(--sunken); font-size: 12.5px; }
 .notice.subtle { color: var(--ink-2); }
+.notice.hosted-notice { margin-bottom: 20px; }
 .notice.error { background: var(--down-wash); color: var(--down); margin-bottom: 20px; align-items: center; justify-content: space-between; }
 .notice.error p { color: var(--ink-2); }
 .notice-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; border: 1px solid var(--ink-3); font: 10px var(--mono); color: var(--ink-2); margin-top: 1px; }

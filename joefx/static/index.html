@@ -14,7 +14,7 @@
   <div class="app-shell">
     <header class="masthead">
       <div class="masthead-row">
-        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span class="brand-scope">Local research desk · 127.0.0.1</span></div>
+        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span id="brand-scope" class="brand-scope">Local research desk · 127.0.0.1</span></div>
         <nav id="navigation" aria-label="Main">
           <button data-view="overview" aria-current="page">Overview</button>
           <button data-view="lab">Strategy lab</button>
@@ -40,6 +40,7 @@
     <div class="workspace">
       <main id="main-content" tabindex="-1" aria-busy="true">
         <div id="connection-error" class="notice error" hidden><div><strong>Cannot reach the local workbench</strong><p id="connection-error-text">Check that JoeFX is running.</p></div><button id="retry" class="button secondary" type="button">Retry connection</button></div>
+        <div id="hosted-notice" class="notice subtle hosted-notice" hidden><span class="notice-icon" aria-hidden="true">i</span><p><strong>Hosted research demo.</strong> State is temporary and resets whenever the host starts a new instance. The terminal bridge, demo arming, paper automation and the live stream are off here; run JoeFX on your own computer for those.</p></div>
         <div class="page-heading"><div><h1 id="page-title" tabindex="-1">Market overview</h1><p id="page-description">Research, risk and execution context in one place.</p></div><div class="heading-context"><span id="instrument-badge" class="instrument-badge">—</span><span id="source-badge" class="tag amber">Loading data</span><span id="dataset-date" class="small muted">Reading local state…</span></div></div>
         <div id="feedback" role="status" aria-live="polite" class="feedback" hidden></div>
         <div id="loading" class="loading-state" role="status"><div class="skeleton"></div><div class="skeleton large"></div><p>Loading the local ledger and research dataset…</p></div>

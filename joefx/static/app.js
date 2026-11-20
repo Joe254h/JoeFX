@@ -2,13 +2,13 @@ import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
 import {priceChart,equityChart,forecastChart} from './charts.js';
 
-let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
+let state=null,csrf='',hosted=false,range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
 const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
 
 async function bootstrap() {
   const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
   if(!response.ok)throw new Error('Cannot establish the local browser session.');
-  csrf=(await response.json()).csrf_token;
+  const session=await response.json();csrf=session.csrf_token;hosted=session.hosted===true;document.body.dataset.hosted=String(hosted);
 }
 async function api(path,body,renew=true,retry=false) {
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000),method=body===undefined?'GET':'POST';
@@ -268,14 +268,22 @@ function startStream() {
   }
 }
 
+// Hosted research demo (Vercel): the server refuses the stream, terminal, arming and
+// automation there, so say so up front and poll gently instead of streaming.
+const HOSTED_POLL_MS=15000;
+function showHosted() {
+  $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo · temporary state');
+  setLive(false,'Polling');
+}
 async function connect() {
-  try{await bootstrap();await refresh();startStream();}
+  try{await bootstrap();await refresh();if(hosted)showHosted();else startStream();}
   catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
 }
 $('#retry').addEventListener('click',()=>connect());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy)refresh().catch(()=>{});});
 setInterval(()=>{
   if(document.hidden||actionBusy||!state)return;
+  if(hosted&&Date.now()-lastRefreshAt<HOSTED_POLL_MS)return;
   // While streaming, only a slow safety refresh; otherwise poll every 4 s.
   if(streamLive&&Date.now()-lastRefreshAt<60000)return;
   refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});

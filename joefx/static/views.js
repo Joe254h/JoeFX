@@ -250,7 +250,7 @@ export function renderAgentResponse(response,message) {
 
 export function renderState(state,range,follow,previousSymbol) {
   configureForms(state,previousSymbol);renderForecast(state);
-  text('local-status','Local server online');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
+  text('local-status',document.body.dataset.hosted==='true'?'Hosted server online':'Local server online');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
   text('terminal-status',state.bridge.connected?`${state.bridge.account.platform} · ${state.bridge.spec?.symbol} observed`:'Terminal disconnected');
   text('instrument-badge',`Research: ${state.market.symbol}`);$('#instrument-badge').className=`instrument-badge ${instrumentOption(state,state.market.symbol)?.kind==='metal'?'gold':''}`;
   text('source-badge',state.market.source.kind==='synthetic'?'Synthetic':state.market.source.kind==='csv'?'Operator CSV':'Terminal history');
