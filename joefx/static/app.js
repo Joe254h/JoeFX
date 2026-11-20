@@ -245,10 +245,19 @@ function startStream() {
     // Granted to one tab at a time and held until that tab closes; the others wait in line.
     navigator.locks.request(STREAM_LOCK,()=>new Promise(()=>{streamOwner=true;openStream();}));
     channel.postMessage({type:'_status?'});
+    // Timers in long-hidden tabs are throttled (to about once a minute), so silence alone does not
+    // mean the owner is gone: ask it directly and only fall back to polling if nobody answers.
+    let pinging=false;
+    const checkOwner=()=>{
+      if(streamOwner||pinging||Date.now()-lastShared<=30000)return;
+      pinging=true;const askedAt=Date.now();channel.postMessage({type:'_status?'});
+      setTimeout(()=>{pinging=false;if(lastShared<askedAt)setLive(false,'Polling');},3000);
+    };
     setInterval(()=>{
       if(streamOwner)channel.postMessage({type:'_status',live:streamLive,label:$('#stream-status-text')?.textContent});
-      else if(streamLive&&Date.now()-lastShared>30000)setLive(false,'Polling');  // owner gone quiet: poll
+      else checkOwner();
     },10000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkOwner();});
   } else {
     // No Web Locks/BroadcastChannel: one stream per tab, released while the tab is hidden.
     openStream();

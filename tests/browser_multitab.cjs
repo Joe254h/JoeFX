@@ -23,5 +23,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const base
   await pages[3].evaluate(async()=>{const csrf=(await (await fetch('/api/bootstrap')).json()).csrf_token;await fetch('/api/emergency-reset',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({confirmation:'RESET LOCAL STOP'})});await fetch('/api/paper/step',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});});
   try{await pages[5].waitForFunction(b=>document.querySelector('#live-replay').textContent!==b&&document.querySelector('#live-replay').textContent.includes('replay'),before,{timeout:8000});
       console.log('after closing the owner tab, tab 6 received:',await pages[5].textContent('#live-replay'));}catch(e){fail('no events after hand-over');}
+  // Throttled timers: a follower whose clock jumps past the 30 s silence threshold must ask the
+  // owner and stay live, not flap to polling. Simulate the jump with Playwright's fake clock.
+  const follower=await context.newPage();await follower.clock.install();
+  await follower.goto(base+'/#overview');await follower.waitForSelector('#panels:not([hidden])',{timeout:10000});
+  await follower.waitForFunction(()=>document.querySelector('#stream-status').dataset.live==='true',null,{timeout:8000}).catch(()=>{});
+  await follower.clock.fastForward(40000);await follower.waitForTimeout(500);await follower.clock.fastForward(4000);await follower.waitForTimeout(300);
+  const after=await follower.evaluate(()=>document.querySelector('#stream-status-text').textContent);
+  console.log('follower after a 44 s clock jump:',after); if(after!=='Live')fail('follower flapped to '+after+' while the owner was alive');
   console.log(ok?'ALL CHECKS PASSED':'CHECKS FAILED');await browser.close();process.exit(ok?0:1);
 })();
