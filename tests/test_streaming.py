@@ -119,3 +119,24 @@ def test_a_failing_commit_listener_never_fails_the_write(tmp_path, caplog):
         state['ack'] = 'recorded'
     assert store.read()['ack'] == 'recorded' and store.revision == 1
     assert 'write itself succeeded' in caplog.text
+
+
+def test_publish_survives_a_subscriber_whose_event_loop_closed():
+    hub = EventHub()
+
+    async def subscribe_and_leave():
+        return hub.subscribe()
+
+    asyncio.run(subscribe_and_leave())  # that loop is now closed, its queue orphaned
+    event = hub.publish('state', {'revision': 1})  # must not raise
+    assert event['id'] == 1 and hub.subscriber_count == 0  # the dead subscriber was dropped
+    hub.close()  # also safe with no live loops
+
+
+def test_stream_ends_at_its_maximum_duration():
+    async def scenario():
+        hub = EventHub()
+        chunks = [chunk async for chunk in stream_events(hub, hub.subscribe(), {}, heartbeat=.05, max_seconds=.12)]
+        return chunks, hub.subscriber_count
+    chunks, remaining = asyncio.run(scenario())
+    assert chunks[0].startswith('retry:') and remaining == 0

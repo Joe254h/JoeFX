@@ -114,3 +114,35 @@ def test_real_kronos_architecture_runs_end_to_end():
     report = fc.evaluate(candles, 'USDJPY', horizon=4, samples=3, cuts=3, predictor=predictor)
     # Untrained weights must not look skilful: the honesty check should say so.
     assert report['cuts'] == 3 and 'does not beat' in report['verdict']
+
+
+def test_weight_download_failure_is_a_clean_409_not_a_crash(monkeypatch):
+    """First run offline (or Hugging Face blocked): the engine must explain, not crash."""
+    pytest.importorskip('torch')
+    pytest.importorskip('einops')
+    from joefx.vendor import kronos as vendored
+    monkeypatch.setattr(fc, 'ENGINE', fc._Engine())
+
+    def offline(*args, **kwargs):
+        raise OSError('network unreachable')
+
+    monkeypatch.setattr(vendored.KronosTokenizer, 'from_pretrained', classmethod(lambda cls, *a, **k: offline()))
+    with pytest.raises(fc.ForecastUnavailable, match='Could not load Kronos weights'):
+        fc.ENGINE.predictor('mini')
+
+
+def test_engine_loads_saved_weights_through_from_pretrained(tmp_path, monkeypatch):
+    """Exercise the real loading path (safetensors + config) offline: save, then load by path."""
+    torch = pytest.importorskip('torch')
+    pytest.importorskip('einops')
+    from joefx.vendor.kronos import Kronos, KronosTokenizer
+    torch.manual_seed(1)
+    KronosTokenizer(d_in=6, d_model=64, n_heads=4, ff_dim=128, n_enc_layers=1, n_dec_layers=1, ffn_dropout_p=0.0,
+                    attn_dropout_p=0.0, resid_dropout_p=0.0, s1_bits=4, s2_bits=4, beta=0.05, gamma0=1.0, gamma=1.1,
+                    zeta=0.05, group_size=4).save_pretrained(tmp_path / 'tok')
+    Kronos(s1_bits=4, s2_bits=4, n_layers=1, d_model=64, n_heads=4, ff_dim=128, ffn_dropout_p=0.0, attn_dropout_p=0.0,
+           resid_dropout_p=0.0, token_dropout_p=0.0, learn_te=True).save_pretrained(tmp_path / 'model')
+    monkeypatch.setitem(fc.MODELS, 'mini', (str(tmp_path / 'model'), str(tmp_path / 'tok'), 512))
+    monkeypatch.setattr(fc, 'ENGINE', fc._Engine())
+    result = fc.forecast(sample_candles(200, symbol='EURUSD'), 'EURUSD', horizon=3, samples=2)
+    assert len(result['path']) == 3 and fc.ENGINE.predictor('mini') is fc.ENGINE.predictor('mini')  # cached

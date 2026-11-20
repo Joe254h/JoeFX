@@ -101,14 +101,14 @@ let browser;
       await page.reload({waitUntil:'networkidle'});await nav('Risk & ledger');summary=await page.locator('#paper-cost-summary').textContent();
       assert.ok(summary.includes('1.20 pips'));assert.ok(summary.includes('0.30 pips per leg'));
     });
-    const views=['Overview','Strategy lab','News & events','Agent','Risk & ledger','Integrations'];
+    const views=['Overview','Strategy lab','Scanner','News & events','Agent','Risk & ledger','Integrations'];
     for(const mode of ['observed','disconnected']) {
       if(mode==='disconnected')fixture.bridge={...real.bridge,connected:false,account:null,spec:null,quote:null,baseline:null,positions:[],armed:null};
       await page.reload({waitUntil:'networkidle'});
       await check(`All views fit four widths with ${mode} broker panels`,async()=>{
         for(const width of [320,768,1024,1440]){await page.setViewportSize({width,height:1000});for(const view of views){await nav(view);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${mode}/${view}/${width}`);}}
       });
-      await check(`All six views pass axe with ${mode} broker panels`,async()=>{
+      await check(`All seven views pass axe with ${mode} broker panels`,async()=>{
         for(const view of views){await nav(view);await page.evaluate(fs.readFileSync(axePath,'utf8'));const scan=await page.evaluate(async()=>axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}}));assert.equal(scan.violations.length,0,JSON.stringify(scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))));}
       });
     }
@@ -235,6 +235,32 @@ let browser;
       }
     }
   });
+  await check('Scanner covers all 30 instruments, states provenance and opens a dataset in the lab', async () => {
+    await nav('Scanner');
+    await page.getByRole('button',{name:'Load samples for all instruments',exact:true}).click();
+    await page.locator('#feedback:not([hidden])').waitFor();
+    await page.locator('#scan-equity').fill('5000');
+    await page.getByRole('button',{name:'Scan library',exact:true}).click();
+    await page.locator('#scan-board table tbody tr').nth(29).waitFor({timeout:60000});
+    assert.equal(await page.locator('#scan-board table tbody tr').count(),30);
+    assert.match(await page.locator('#scan-summary').textContent(),/30 instruments scanned · 30 synthetic/);
+    assert.match(await page.locator('#scan-warning').textContent(),/not a forecast/);
+    await page.getByRole('button',{name:'Open USDJPY in the strategy lab',exact:true}).click();
+    await page.waitForFunction(()=>location.hash==='#lab'&&document.querySelector('#instrument-badge').textContent.includes('USDJPY'));
+    await page.getByLabel('Spread (pips)',{exact:true}).waitFor();
+  });
+  await check('Kronos panel shows install guidance or a ready model, never a dead control', async () => {
+    await nav('Overview');
+    const status=(await state()).forecast_status;
+    await page.locator('#forecast-status').waitFor();
+    if(!status.available){
+      assert.equal(await page.locator('#forecast-status').textContent(),'NOT INSTALLED');
+      assert.ok(await page.locator('#forecast-run').isDisabled() && await page.locator('#forecast-evaluate').isDisabled());
+      assert.match(await page.locator('#forecast-headline').textContent(),/Missing: .*requirements-forecast/);
+    } else {
+      assert.ok(!(await page.locator('#forecast-run').isDisabled()));
+    }
+  });
   await check('Visible keyboard focus and chart range controls', async () => {
     await nav('Overview');
     await page.getByRole('button',{name:'Show last 120 bars',exact:true}).click();
@@ -244,7 +270,7 @@ let browser;
     const outline=await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle);
     assert.notEqual(outline,'none');
   });
-  const views=['Overview','Strategy lab','News & events','Agent','Risk & ledger','Integrations'];
+  const views=['Overview','Strategy lab','Scanner','News & events','Agent','Risk & ledger','Integrations'];
   await check('All views fit 320, 768, 1024 and 1440 pixel widths', async () => {
     for(const width of [320,768,1024,1440]) {
       await page.setViewportSize({width,height:1000});
@@ -254,7 +280,7 @@ let browser;
       }
     }
   });
-  await check('All six views pass axe WCAG 2 A/AA checks', async () => {
+  await check('All seven views pass axe WCAG 2 A/AA checks', async () => {
     for(const view of views) {
       await nav(view);
       await page.evaluate(fs.readFileSync(axePath,'utf8'));
@@ -270,13 +296,17 @@ let browser;
   await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).market.symbol === 'XAUUSD');
   await page.getByLabel('Spread (USD/oz)',{exact:true}).waitFor();
   await nav('Overview');
-  fs.mkdirSync(path.join(appRoot,'docs/screenshots'),{recursive:true});
-  await page.setViewportSize({width:1440,height:1000});
-  await page.evaluate(()=>window.scrollTo(0,0));
-  await page.screenshot({path:path.join(appRoot,'docs/screenshots/overview-desktop.png'),fullPage:true});
-  await page.setViewportSize({width:320,height:1000});
-  await page.evaluate(()=>window.scrollTo(0,0));
-  await page.screenshot({path:path.join(appRoot,'docs/screenshots/overview-mobile.png'),fullPage:true});
+  // Opt-in: refreshing docs/screenshots is a deliberate act, not a side effect of testing.
+  const shots=process.env.JOEFX_SCREENSHOTS_DIR;
+  if(shots){
+    fs.mkdirSync(shots,{recursive:true});
+    await page.setViewportSize({width:1440,height:1000});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:path.join(shots,'overview-desktop.png'),fullPage:true});
+    await page.setViewportSize({width:320,height:1000});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:path.join(shots,'overview-mobile.png'),fullPage:true});
+  }
   fs.writeFileSync(path.join(output,'browser-results.json'),JSON.stringify({date:new Date().toISOString(),checks:results,downloadEvidence,browser:await browser.version()},null,2));
   console.log(JSON.stringify({passed:results.length,checks:results,downloadEvidence,browser:await browser.version(),artifacts:output},null,2));
 })().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();});

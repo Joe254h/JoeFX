@@ -62,3 +62,25 @@ def test_endpoint_failure_is_contained(monkeypatch):
     monkeypatch.setattr(local_llm.httpx, 'Client', lambda **kw: real(
         transport=httpx.MockTransport(lambda r: httpx.Response(503)), **kw))
     assert local_llm.summarize({})['status'] == 'unavailable'
+
+
+def test_native_ollama_backend(monkeypatch):
+    monkeypatch.setenv('JOEFX_OLLAMA_MODEL', 'llama3.2:3b')
+    seen = {}
+
+    def handler(request):
+        seen['url'] = str(request.url); seen['body'] = json.loads(request.content)
+        return httpx.Response(200, json={'response': 'Bull case: ...'})
+
+    real = httpx.Client
+    monkeypatch.setattr(local_llm.httpx, 'Client', lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    result = local_llm.summarize({'symbol': 'EURUSD'})
+    assert result['status'] == 'ok' and result['backend'] == 'ollama' and result['served_by'] == 'llama3.2:3b'
+    assert seen['url'] == 'http://127.0.0.1:11434/api/generate' and seen['body']['stream'] is False
+    assert 'Risk manager' in seen['body']['prompt']
+
+
+def test_invalid_model_identifier_is_refused(monkeypatch):
+    monkeypatch.setenv('JOEFX_LLM_BASE_URL', 'http://127.0.0.1:3001/v1')
+    monkeypatch.setenv('JOEFX_LLM_MODEL', 'auto; rm -rf /')
+    assert local_llm.summarize({})['message'] == 'Invalid local model identifier'
