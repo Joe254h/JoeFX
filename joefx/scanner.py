@@ -24,6 +24,12 @@ SCAN_BARS = 2_000  # tail used per instrument; plenty for H1 indicators and a ho
 UTC = timezone.utc
 
 
+def fresh_account_risk_pct(policy: RiskPolicy) -> float:
+    """Budget % evaluate_risk allows a flat account at its day-start and peak equity:
+    the lowest of the per-entry, aggregate, daily-loss and drawdown limits."""
+    return min(policy.risk_per_trade_pct, policy.max_total_risk_pct, policy.daily_loss_pct, policy.max_drawdown_pct)
+
+
 def _account(equity: float) -> Account:
     return Account(account_id='scanner', platform='PAPER', server='JoeFX scanner', currency='USD',
                    balance=equity, equity=equity, free_margin=equity, is_demo=True)
@@ -72,7 +78,7 @@ def size_position(dataset: dict, *, equity: float, policy: RiskPolicy, stop_atr:
     # Same formula evaluate_risk sizes with: price distance in ticks x tick value.
     per_lot = abs(entry - stop) / sizing.tick_size * sizing.tick_value
     min_lot_risk = per_lot * spec.volume_min
-    pct = min(policy.risk_per_trade_pct, policy.max_total_risk_pct)
+    pct = fresh_account_risk_pct(policy)
     return {'symbol': symbol, 'side': side, 'equity': equity, 'risk_pct': pct, 'risk_budget': risk['risk_budget'],
             'close': close, 'entry': entry, 'stop_loss': stop, 'stop_atr': stop_atr, 'atr14': atr,
             'stop_distance': abs(entry - stop), 'spread': spread, 'per_lot_risk': round(per_lot, 6),
@@ -102,7 +108,7 @@ def scan_instrument(dataset: dict, *, equity: float, policy: RiskPolicy, include
     analysis = {k: v for k, v in analyze_candles(bars).items() if k not in ('series', 'method', 'warning')}
     last, close, reference_close = bars[-1], bars[-1].close, dataset['candles'][-1]['close']
     next_open = last.time + timedelta(hours=1)
-    budget = equity * min(policy.risk_per_trade_pct, policy.max_total_risk_pct) / 100
+    budget = equity * fresh_account_risk_pct(policy) / 100
     # Cheapest possible trade: minimum lot with a 2xATR stop (the baselines' stop).
     min_lot_risk = None
     if analysis['atr14']:

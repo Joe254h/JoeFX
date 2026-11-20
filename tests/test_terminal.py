@@ -99,3 +99,19 @@ def test_size_endpoint_defaults_to_the_active_dataset_and_paper_equity(tmp_path)
         result = c.get('/api/size').json()
         assert result['symbol'] == 'EURUSD' and result['equity'] == 50 and result['stop_atr'] == 2
         assert 'no order' in result['note']
+
+
+def test_size_reports_the_binding_limit_when_daily_loss_is_tighter(service):
+    """For a fresh account evaluate_risk's budget is the lowest of per-entry, aggregate,
+    daily-loss and drawdown limits; the size tool used only the first two."""
+    service.risk({'daily_loss_pct': 0.3})  # tighter than the 0.5% per-entry risk
+    result = service.size('EURUSD', equity=10_000)
+    assert result['risk_pct'] == 0.3 and result['risk_budget'] == pytest.approx(30)
+    fits = service.size('EURUSD', equity=result['equity_for_min_lot'] * 1.001)
+    assert fits['volume'] == pytest.approx(result['volume_min'])
+
+
+def test_scanner_affordability_uses_the_binding_limit(service):
+    service.risk({'max_drawdown_pct': 0.2})
+    row = service.scan(equity=10_000, include_backtests=False, symbols=['EURUSD'])['results'][0]
+    assert row['risk_budget_usd'] == pytest.approx(20)
