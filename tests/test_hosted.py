@@ -115,5 +115,5 @@ def test_vercel_entrypoint_builds_the_hosted_app(tmp_path, monkeypatch):
 
 
 def test_hosted_size_tool_is_research_and_allowed(hosted):
-    result = hosted.post('/api/size', json={'equity': 50}).json()
+    result = hosted.get('/api/size', params={'equity': 50}).json()
     assert result['accepted'] is False and 'no order' in result['note']

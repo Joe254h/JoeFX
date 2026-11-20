@@ -88,13 +88,14 @@ def test_size_needs_a_dataset(service):
                                   {'equity': 'nan'}, {'stop_atr': 11}])
 def test_size_endpoint_rejects_bad_input(tmp_path, body):
     with TestClient(create_app(tmp_path, testing=True), base_url='http://127.0.0.1:8765') as c:
-        c.headers['X-CSRF-Token'] = c.get('/api/bootstrap').json()['csrf_token']
-        assert c.post('/api/size', json=body).status_code == 422
+        c.get('/api/bootstrap')
+        assert c.get('/api/size', params=body).status_code == 422
 
 
 def test_size_endpoint_defaults_to_the_active_dataset_and_paper_equity(tmp_path):
     with TestClient(create_app(tmp_path, testing=True), base_url='http://127.0.0.1:8765') as c:
-        c.headers['X-CSRF-Token'] = c.get('/api/bootstrap').json()['csrf_token']
-        result = c.post('/api/size', json={}).json()
+        assert c.get('/api/size').status_code == 401  # still needs a browser session
+        c.get('/api/bootstrap')
+        result = c.get('/api/size').json()
         assert result['symbol'] == 'EURUSD' and result['equity'] == 50 and result['stop_atr'] == 2
         assert 'no order' in result['note']

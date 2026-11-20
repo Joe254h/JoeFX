@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import time
-from typing import Literal
+from typing import Annotated, Literal
 import zipfile
 
 from fastapi import FastAPI, Query, Request
@@ -220,8 +220,8 @@ def create_app(data_dir=None,testing=False,hosted=False):
     def forecast_evaluate(body:ForecastEvaluateRequest):return service.forecast_evaluate(body.symbol,body.horizon,body.samples,body.cuts)
     @app.post('/api/scan')
     def scan(body:ScanRequest):return service.scan(body.equity,body.include_backtests,body.symbols)
-    @app.post('/api/size')
-    def size(body:SizeRequest):return service.size(body.symbol,body.equity,body.stop_atr,body.side)
+    @app.get('/api/size')  # read-only: a GET, so it needs a session but no CSRF token and changes nothing
+    def size(query:Annotated[SizeRequest,Query()]):return service.size(query.symbol,query.equity,query.stop_atr,query.side)
     @app.post('/api/market/use-terminal')
     def use_terminal():return service.use_terminal()
     @app.post('/api/agent/run')
