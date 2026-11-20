@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import hashlib
 import json
+import math
+import threading
 import os
 import re
 import secrets
@@ -260,10 +262,25 @@ def scan_answer(scan):
     return ' '.join(parts)
 
 
+_RETRY=object()  # paper_step: state changed between snapshot and lock; recompute
+
+
+def market_fingerprint(market):
+    """Cheap content fingerprint of a market dataset (any edited price changes it)."""
+    candles=market.get('candles') or []
+    return (market.get('symbol'),len(candles),candles[0]['time'] if candles else None,
+            candles[-1]['time'] if candles else None,
+            round(math.fsum(c['open']+c['high']+c['low']+c['close'] for c in candles),6),
+            json.dumps(market.get('source') or {},sort_keys=True))
+
+
 class Service:
     def __init__(self,data_dir):
         self.store=Store(data_dir)
         self.events=EventHub()
+        # Validated bars + indicator analysis for the active dataset, reused across
+        # requests so 20,000-bar datasets are not re-parsed on every UI refresh.
+        self._market_cache={}; self._cache_lock=threading.Lock()
         self.store.on_commit=lambda revision:self.events.publish('state',{'revision':revision})
         with self.store.transaction() as state:
             if not state:
@@ -289,52 +306,77 @@ class Service:
         if market['symbol'] not in {row['symbol'] for row in self.store.dataset_index()}:
             self.store.save_dataset(market)
 
+    def _market_view(self,market):
+        """(validated bars, analysis) for a dataset, cached by content fingerprint."""
+        key=market_fingerprint(market)
+        with self._cache_lock:
+            if self._market_cache.get('key')==key:
+                return self._market_cache['bars'],self._market_cache['analysis']
+        bars=[Candle.model_validate(c) for c in market['candles']]
+        analysis=analyze_candles(bars)
+        with self._cache_lock:
+            self._market_cache={'key':key,'bars':bars,'analysis':analysis}
+        return bars,analysis
+
     def state(self):
-        with self.store.transaction() as state:
-            expire_leases(state)
-            result=deepcopy(state)
-            result.pop('baselines',None)
-            result['account']=paper_account(state['paper'])
-            bars=[Candle.model_validate(c) for c in state['market']['candles']]
-            result['market']['analysis']=analyze_candles(bars)
-            snap=state['bridge']['snapshot']
-            bridge=result['bridge']
-            bridge.pop('snapshot',None)
-            bridge.update(connected=bridge_recent(state),account=snap['account'] if snap else None,
-                          execution_enabled=snap['execution_enabled'] if snap else False,
-                          positions=snap['positions'] if snap else [],
-                          blockers=bridge_gates(state,snap),
-                          baseline=state['baselines'].get(identity(snap['account'])) if snap else None,
-                          quote=snap['quote'] if snap else None,
-                          spec=snap['spec'] if snap else None)
-            result['fundamentals']=fundamentals(state)
-            result['news']['licensed_sources']=[{'name':name,'status':'not connected — licensed API or manual headline import required'} for name in LICENSED]
-            result['news']['registry']=[{'name':name,'url':url} for name,url in PROVIDERS.items()]
-            result['agent']['ollama']=local_llm.config()  # legacy key: any configured local model
-            result['readiness']={'live_ready':False,'live_execution_available':False,
-                'checks':[{'name':'Local software research tools','status':'available'},
-                          {'name':'Market provenance','status':state['market']['source']['kind']},
-                          {'name':'Terminal observation','status':'connected' if bridge_recent(state) else 'not connected'},
-                          {'name':'Broker demo execution validation','status':'not independently performed'},
-                          {'name':'Strategy profitability / holdout validation','status':'not established'},
-                          {'name':'Calendar completeness','status':'unverified'},
-                          {'name':'MT4 compiler and broker forward tests','status':'operator validation required'}],
-                'message':'Passing software tests and synthetic replay do not establish money-ready execution or profitability.'}
-            result['strategy_options']=[{'id':'trend','name':'EMA trend continuation'}, {'id':'breakout','name':'Donchian breakout'}, {'id':'reversion','name':'Bollinger / RSI reversion'}]
-            result['instrument_options']=instrument_options()
-            result['forecast']=state.get('forecast'); result['forecast_eval']=state.get('forecast_eval')
-            result['forecast_status']=kronos.availability()
+        # Read path: no write lock. Only an actually expired broker lease needs a write.
+        state=self.store.read()
+        at=now_utc()
+        if any(c['status']=='leased' and (at-utc_time(c['leased_at'])).total_seconds()>30 for c in state['bridge']['commands']):
+            with self.store.transaction() as current:
+                expire_leases(current,at)
+            state=self.store.read()
+        snap=state['bridge']['snapshot']
+        connected=bridge_recent(state)
+        blockers=bridge_gates(state,snap)
+        baseline=state['baselines'].get(identity(snap['account'])) if snap else None
+        funds=fundamentals(state)
+        _,analysis=self._market_view(state['market'])
+        result=state  # a fresh parse owned by this call; derived values were taken above
+        result.pop('baselines',None)
+        result['account']=paper_account(result['paper'])
+        result['market']['analysis']=dict(analysis)
+        bridge=result['bridge']
+        bridge.pop('snapshot',None)
+        bridge.update(connected=connected,account=snap['account'] if snap else None,
+                      execution_enabled=snap['execution_enabled'] if snap else False,
+                      positions=snap['positions'] if snap else [],
+                      blockers=blockers,baseline=baseline,
+                      quote=snap['quote'] if snap else None,
+                      spec=snap['spec'] if snap else None)
+        result['fundamentals']=funds
+        result['news']['licensed_sources']=[{'name':name,'status':'not connected — licensed API or manual headline import required'} for name in LICENSED]
+        result['news']['registry']=[{'name':name,'url':url} for name,url in PROVIDERS.items()]
+        result['agent']['ollama']=local_llm.config()  # legacy key: any configured local model
+        result['readiness']={'live_ready':False,'live_execution_available':False,
+            'checks':[{'name':'Local software research tools','status':'available'},
+                      {'name':'Market provenance','status':result['market']['source']['kind']},
+                      {'name':'Terminal observation','status':'connected' if connected else 'not connected'},
+                      {'name':'Broker demo execution validation','status':'not independently performed'},
+                      {'name':'Strategy profitability / holdout validation','status':'not established'},
+                      {'name':'Calendar completeness','status':'unverified'},
+                      {'name':'MT4 compiler and broker forward tests','status':'operator validation required'}],
+            'message':'Passing software tests and synthetic replay do not establish money-ready execution or profitability.'}
+        result['strategy_options']=[{'id':'trend','name':'EMA trend continuation'}, {'id':'breakout','name':'Donchian breakout'}, {'id':'reversion','name':'Bollinger / RSI reversion'}]
+        result['instrument_options']=instrument_options()
+        result['forecast']=result.get('forecast'); result['forecast_eval']=result.get('forecast_eval')
+        result['forecast_status']=kronos.availability()
         result['library']=self.store.dataset_index()
         return result
 
     def backtest(self,request):
+        # The simulation runs on a committed snapshot without the write lock.
+        market=self.store.read()['market']
+        if request.symbol is not None and request.symbol!=market['symbol']:
+            raise ValueError('Backtest symbol must match the loaded dataset; load/import that instrument first')
+        bars,_=self._market_view(market)
+        params=request.model_dump(exclude_none=True)
+        params['symbol']=market['symbol']; params['spec']=market['spec']
+        result=run_backtest(bars,**params)
+        fingerprint=market_fingerprint(market)
         with self.store.transaction() as state:
-            bars=[Candle.model_validate(c) for c in state['market']['candles']]
-            if request.symbol is not None and request.symbol!=state['market']['symbol']:
-                raise ValueError('Backtest symbol must match the loaded dataset; load/import that instrument first')
-            params=request.model_dump(exclude_none=True)
-            params['symbol']=state['market']['symbol']; params['spec']=state['market']['spec']
-            result=run_backtest(bars,**params)
+            if market_fingerprint(state['market'])!=fingerprint:
+                raise Conflict('The research dataset changed while the backtest ran; run it again')
             result['data_source']=deepcopy(state['market']['source'])
             result['generated_at']=iso(now_utc())
             changed=request.strategy!=state['strategy']
@@ -415,9 +457,9 @@ class Service:
         return {'ok':True,'symbol':symbol,'source':datasets[0]['source']['kind']}
 
     def scan(self,equity=None,include_backtests=True,symbols=None):
-        with self.store.transaction() as state:
-            policy=RiskPolicy.model_validate(state['policy'])
-            equity=equity if equity is not None else max(1.0,state['paper']['equity'])
+        state=self.store.read()
+        policy=RiskPolicy.model_validate(state['policy'])
+        equity=equity if equity is not None else max(1.0,state['paper']['equity'])
         # Computation happens outside the database lock.
         result=scan_datasets(self.store.load_datasets(set(symbols) if symbols else None),equity=equity,policy=policy,
                              include_backtests=include_backtests,now=now_utc())
@@ -500,19 +542,35 @@ class Service:
                 'message':'Local stop cleared. Broker loss locks and unresolved intents are unchanged.'}
 
     def paper_step(self,automatic=False):
+        # Indicators run on a committed snapshot outside the write lock; the locked
+        # step then confirms cursor, strategy and dataset are unchanged (else retries).
+        for _ in range(3):
+            snapshot=self.store.read()
+            fingerprint=market_fingerprint(snapshot['market'])
+            bars,_=self._market_view(snapshot['market'])
+            cursor0,strategy0=snapshot['paper']['cursor'],snapshot['strategy']
+            signal0=strategy_signal(strategy0,bars[:cursor0]) if 1<=cursor0<len(bars) else None
+            outcome=self._paper_step_locked(automatic,bars,fingerprint,cursor0,strategy0,signal0)
+            if outcome is not _RETRY:
+                return outcome
+        raise Conflict('Paper replay state kept changing during the step; try again')
+
+    def _paper_step_locked(self,automatic,bars,fingerprint,cursor0,strategy0,signal0):
         with self.store.transaction() as state:
             if automatic and not state['agent']['automation']:
                 return {'ok':True,'advanced':False}
             if state['kill_switch']:
                 if automatic:return {'ok':True,'advanced':False}
                 raise Conflict('Emergency stop is latched; replay entries and progression are stopped')
-            paper=state['paper']; bars=[Candle.model_validate(c) for c in state['market']['candles']]
+            paper=state['paper']
             if paper['equity']<=0 or paper['balance']<=0:
                 state['agent']['automation']=False
                 paper['last_decision']={'time':iso(now_utc()),'reason':'Paper account is insolvent; reset the paper ledger for a new experiment. No broker funds or locks are affected.'}
                 event_log(state,'paper_insolvent',paper['last_decision'])
                 return {'ok':True,'advanced':False,'reason':paper['last_decision']['reason']}
             cursor=paper['cursor']
+            if cursor!=cursor0 or state['strategy']!=strategy0 or market_fingerprint(state['market'])!=fingerprint:
+                return _RETRY  # nothing has been mutated yet, so the transaction writes nothing
             if cursor>=len(bars):
                 state['agent']['automation']=False
                 return {'ok':True,'advanced':False,'complete':True}
@@ -532,7 +590,7 @@ class Service:
             if paper['day']!=bar.time.date().isoformat():
                 paper['day']=bar.time.date().isoformat(); paper['day_start_equity']=open_equity
             had_position=bool(paper['positions'])
-            signal=strategy_signal(state['strategy'],bars[:cursor])
+            signal=signal0
             decision={'time':iso(bar.time),'strategy':state['strategy'],'signal':signal,'scope':'paper replay'}
             if not had_position and signal['side']!='hold':
                 side=signal['side']; quote=Quote(bid=bar.open,ask=bar.open+spread,time=bar.time)
@@ -761,10 +819,9 @@ class Service:
             return {'ok':True,'status':status}
 
     def _forecast_dataset(self,symbol):
-        with self.store.transaction() as state:
-            market=state['market']
-            if symbol is None or symbol==market['symbol']:
-                return deepcopy(market)
+        market=self.store.read()['market']
+        if symbol is None or symbol==market['symbol']:
+            return market
         datasets=self.store.load_datasets({symbol})
         if not datasets:
             raise Conflict(f'No {symbol} dataset in the library; load a sample or import data first')

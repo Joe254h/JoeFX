@@ -71,6 +71,20 @@ class Store:
             db.close()
         return [json.loads(payload) for symbol, payload in rows if symbols is None or symbol in symbols]
 
+    def read(self):
+        """Committed state without the write lock.
+
+        WAL mode lets readers proceed while a writer holds the lock, so read-only
+        paths (UI polls, scans) never queue behind slow writes or block them.
+        Callers must not write the returned dict back; use transaction().
+        """
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            row = db.execute('SELECT payload FROM state WHERE id=1').fetchone()
+        finally:
+            db.close()
+        return json.loads(row[0]) if row else {}
+
     @contextmanager
     def transaction(self):
         # BEGIN IMMEDIATE also serializes independent processes, not just threads.
