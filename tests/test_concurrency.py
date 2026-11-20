@@ -112,3 +112,28 @@ def test_fingerprint_covers_source_and_prices():
     edited = {**market, 'candles': [{**market['candles'][0], 'low': .6}]}
     resourced = {**market, 'source': {'kind': 'terminal'}}
     assert market_fingerprint(market) != market_fingerprint(edited) != market_fingerprint(resourced)
+
+
+@pytest.mark.parametrize('automation,kill_switch', [(False, False), (True, True)])
+def test_idle_background_ticks_do_no_indicator_work(service, monkeypatch, automation, kill_switch):
+    """The automation loop calls paper_step(True) every 2 s forever; idle ticks must be cheap."""
+    with service.store.transaction() as state:
+        state['agent']['automation'] = automation
+        state['kill_switch'] = kill_switch
+
+    def must_not_run(*args):
+        raise AssertionError('indicator work on an idle tick')
+
+    monkeypatch.setattr(service_mod, 'strategy_signal', must_not_run)
+    monkeypatch.setattr(service, '_market_view', must_not_run)
+    assert service.paper_step(True) == {'ok': True, 'advanced': False}
+
+
+def test_insolvent_or_finished_replay_skips_the_signal(service, monkeypatch):
+    monkeypatch.setattr(service_mod, 'strategy_signal', lambda *a: (_ for _ in ()).throw(AssertionError('signal computed')))
+    with service.store.transaction() as state:
+        state['paper']['cursor'] = len(state['market']['candles'])
+    assert service.paper_step()['complete'] is True
+    with service.store.transaction() as state:
+        state['paper']['cursor'] = 100; state['paper']['equity'] = 0
+    assert 'insolvent' in service.paper_step()['reason']

@@ -546,10 +546,16 @@ class Service:
         # step then confirms cursor, strategy and dataset are unchanged (else retries).
         for _ in range(3):
             snapshot=self.store.read()
+            # The background loop calls this every 2 s forever: idle ticks must stay cheap.
+            if automatic and (not snapshot['agent']['automation'] or snapshot['kill_switch']):
+                return {'ok':True,'advanced':False}
             fingerprint=market_fingerprint(snapshot['market'])
             bars,_=self._market_view(snapshot['market'])
             cursor0,strategy0=snapshot['paper']['cursor'],snapshot['strategy']
-            signal0=strategy_signal(strategy0,bars[:cursor0]) if 1<=cursor0<len(bars) else None
+            paper0=snapshot['paper']
+            # Only compute a signal when the locked step can use it (not complete, not insolvent).
+            needs_signal=1<=cursor0<len(bars) and paper0['equity']>0 and paper0['balance']>0
+            signal0=strategy_signal(strategy0,bars[:cursor0]) if needs_signal else None
             outcome=self._paper_step_locked(automatic,bars,fingerprint,cursor0,strategy0,signal0)
             if outcome is not _RETRY:
                 return outcome
