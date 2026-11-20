@@ -63,7 +63,7 @@ let browser;
     await reload();
     await check('Read-only observed quote, real contract units, capital and positions render',async()=>{
       const quote=await page.locator('#broker-quote').textContent(),contract=await page.locator('#broker-contract').textContent(),capital=await page.locator('#broker-capital').textContent(),positions=await page.locator('#broker-positions').textContent();
-      for(const value of ['XAUUSD.pro','3,021.125','3,021.685','0.560 USD / troy ounce','2026'])assert.ok(quote.includes(value),value);
+      for(const value of ['XAUUSD.pro','3,021.125','3,021.685','0.560 USD per troy ounce','2026'])assert.ok(quote.includes(value),value);
       assert.ok(quote.includes(new Date(fixture.bridge.quote.time).toISOString()),'Actual quote UTC timestamp retains seconds');
       for(const value of ['0.01','1.2300 EUR','0.02 / 0.01 / 30 lots','50 points / 0.050 price','1,748.37 EUR'])assert.ok(contract.includes(value),value);
       for(const value of ['88.00 EUR','90.00 EUR','77.00 EUR','95.00 EUR','Positive equity initialized'])assert.ok(capital.includes(value),value);

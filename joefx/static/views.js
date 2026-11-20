@@ -157,7 +157,9 @@ function tradeTable(id,rows,caption,digits=5) {
 }
 export function renderRisk(state) {
   const costs=state.paper.costs,metal=instrumentOption(state,state.paper.symbol)?.cost_basis==='price';
-  text('paper-cost-summary',`Paper replay costs (${state.paper.symbol}): spread ${number(metal?costs.spread_price:costs.spread_pips,metal?3:2)} ${metal?'USD/oz':'pips'}; slippage ${number(metal?costs.slippage_price:costs.slippage_pips,metal?3:2)} ${metal?'USD/oz':'pips'} per leg; commission ${money(costs.commission_per_lot)} per lot round trip. These stored paper assumptions are independent of editable Strategy lab inputs.`);
+  // At least two decimals, a third only when the value needs it (silver 0.035; gold 0.40).
+  const cost=value=>number(value,Math.abs(value*100-Math.round(value*100))>1e-9?3:2);
+  text('paper-cost-summary',`Paper replay costs (${state.paper.symbol}): spread ${cost(metal?costs.spread_price:costs.spread_pips)} ${metal?'USD/oz':'pips'}; slippage ${cost(metal?costs.slippage_price:costs.slippage_pips)} ${metal?'USD/oz':'pips'} per leg; commission ${money(costs.commission_per_lot)} per lot round trip. These stored paper assumptions are independent of editable Strategy lab inputs.`);
   text('automation-status',state.agent.automation?'REPLAY RUNNING':'PAUSED');
   for(const button of document.querySelectorAll('[data-paper="toggle"]')) {button.textContent=state.agent.automation?'Pause paper replay':'Start paper replay';button.disabled=state.kill_switch;}
   for(const button of document.querySelectorAll('[data-paper="step"]'))button.disabled=state.kill_switch;
