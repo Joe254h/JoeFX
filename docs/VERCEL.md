@@ -13,7 +13,7 @@ your computer behaves exactly as before.
 
 | Works | Refused with 403 (`HOSTED_REFUSED` in `joefx/app.py`) |
 |---|---|
-| Overview, charts, Strategy lab backtests, Scanner, sample datasets, CSV import, paper replay **Step**, agent tools, news and calendar, risk settings, Emergency stop, export | Terminal bridge (`/api/bridge/*`), bridge key, demo arming/disarming and the MQL download (`/api/integration/*`), "use terminal history", paper automation, the live event stream |
+| Watchlist (all 30 instruments, filled with labelled synthetic samples at each new instance), charts, position size, Strategy lab backtests, Scanner, CSV import, paper replay **Step**, agent tools, news and calendar, risk settings, Emergency stop, export | Terminal bridge (`/api/bridge/*`), bridge key, demo arming/disarming and the MQL download (`/api/integration/*`), "use terminal history", paper automation, the live event stream |
 
 The other differences:
 - **No background automation loop.** The page polls every 15 s instead of

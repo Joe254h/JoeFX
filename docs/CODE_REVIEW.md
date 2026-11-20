@@ -117,6 +117,14 @@ test that fails on the old code.
 
 | 20 | Every Vercel deployment failed, including the first on `main` | Build log: `FASTAPI_ENTRYPOINT_NOT_FOUND`; the only candidate was `tests/fixtures/build_state_v1.py`. Had it built, the loopback host check would have answered 400 | `c6adedc` research-only hosted mode from `main.py` (no bridge, arming, automation or stream), `.vercelignore` |
 | 21 | Each push to the PR branch ran CI twice | Runs 3 (push) and 4 (pull_request) for the same commit; every check appeared twice on the PR | `8c279d3` push trigger for `main` only |
+| 22 | Browser fixture checks failing since the instrument registry | `--observations-only`: gold costs shown as 0.400 USD/oz and an outdated unit label expectation; the mode had not been rerun after `612124d` | `9d155e0` costs show the decimals they need; expectation follows the registry wording |
+
+Terminal redesign (same day): the user judged the UI AI-generated. Removed the
+page slogans, aphorisms, arrows, pill badges, info boxes and giant figures, and
+rebuilt it as a research terminal: watchlist with provenance beside every price,
+instrument bar, chart with RSI pane and keyboard crosshair, a read-only position
+size computed through `evaluate_risk` (`GET /api/size`), a status bar and a
+command palette. See [BROWSER_QA.md](BROWSER_QA.md) for the browser results.
 
 Also added: an upgrade test from a real v1 database, a route sweep (every `/api` route,
 malformed input, asserting requests reach handlers), seeded valid-operation fuzzing,

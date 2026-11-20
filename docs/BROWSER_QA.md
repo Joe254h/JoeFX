@@ -27,6 +27,17 @@ For both ZIP links, the headless browser's network path replaced the application
 
 The UI now checks for status 200 and a nonempty body before offering a Blob download. It surfaces a useful error if the response is blocked, rather than producing an empty file or claiming success. Browser save completion remains **unverified** in this environment. Use the separately supplied MT4/MT5 ZIP artifacts or retry the local UI in your normal browser. The export control uses the same checked download handler.
 
+## Terminal redesign — 20 November 2026
+
+The UI was rebuilt as a research terminal (watchlist rail, instrument bar, chart with RSI pane and keyboard crosshair, position-size panel, status bar, command palette) after the previous design was judged AI-generated. Run in headless Chromium 153 through Playwright with a fresh data directory:
+
+- `browser_smoke.cjs`: **22/22 checks**, twice in a row. New checks: the watchlist lists 30 instruments with provenance, arrow keys move focus without opening, opening asks before resetting paper progress and Cancel keeps the instrument; position size says "No trade" at $50 and floors a size at $25,000 without changing state; keyboard crosshair, OHLC readout and indicator toggles; palette and number keys.
+- `--observations-only`: **11/11**. Two of its checks had been failing since the instrument registry change (`612124d`) and are fixed in `9d155e0`. This mode aborts every non-GET request, which is why the read-only position size is a GET.
+- `browser_multitab.cjs`: passes.
+- All views: 0 axe WCAG 2.1 A/AA violations and no horizontal overflow at 320, 768, 1024 and 1440 px.
+
+With the container's preinstalled browser: `JOEFX_BROWSER_CHANNEL=chromium PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node tests/browser_smoke.cjs`.
+
 ## Reproduce
 
 Use an isolated data directory and an unconnected terminal. The suite mutates paper settings, loads both synthetic samples, imports QA headline/calendar records, and tests stop/reset. Do not run it against a broker-connected or valued local database.

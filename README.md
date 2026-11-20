@@ -30,6 +30,12 @@ The delivered workspace may already contain its tested `.venv`; a new checkout o
 7. Follow the [terminal integration guide](integrations/README.md) for observation first. Demo execution requires both the EA's explicit switch and the dashboard's matching-account/instrument arm. Demo execution supports USD demo accounts and EURUSD or ordinary XAUUSD with recognized broker suffixes; the other 28 instruments are research-only until the native bridge is compiled and broker-tested for them. XAUUSD247 is a separate, unsupported product. Both platform adapters are supplied, but this instance operates **one active terminal/account/instrument route at a time**. Attach one JoeFX EA on one H1 chart. Switching account or instrument disarms execution; account loss limits remain shared across instruments.
 8. Inspect the intent ledger and audit after failures. Uncertain broker outcomes block new entries; never clear unknown state by assuming an empty position list proves no fill.
 
+Working in the terminal:
+
+- **Watchlist** (left): all 30 instruments with last price, change and provenance beside every price: `SYN` synthetic sample, `CSV` import, `TRM` terminal history. Arrow keys move through it; Enter or a click opens one, and JoeFX asks first if that would reset paper progress, a backtest, automation or an armed route.
+- **Position size** (Overview): what the saved risk policy allows at a given equity and stop (× ATR), and the equity a minimum lot would need. Computed on the server through the same risk checks as paper replay; it never creates an order.
+- **Keyboard**: `Ctrl K` or `/` opens a palette for views, instruments and common actions; `1`–`7` switch views; with the chart focused, arrow keys move the crosshair and its O/H/L/C readout.
+
 Use the emergency stop to halt new entries. It does not silently close manual positions. The computer, web application and terminal must remain running and connected for automation; a domain does not provide availability.
 
 ## Source layout
