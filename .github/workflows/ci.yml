@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # Branch pushes are covered by their pull request; running on both doubled
+  # every check on the PR.
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
