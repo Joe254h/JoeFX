@@ -10,14 +10,17 @@ async function bootstrap() {
   if(!response.ok)throw new Error('Cannot establish the local browser session.');
   csrf=(await response.json()).csrf_token;
 }
-async function api(path,body,renew=true) {
+async function api(path,body,renew=true,retry=false) {
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000),method=body===undefined?'GET':'POST';
   try {
     const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,
       headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
-    if(response.status===401&&renew) {
+    let csrfRefused=false;
+    if(response.status===403&&renew){try{csrfRefused=String((await response.clone().json()).detail||'').includes('CSRF');}catch{}}
+    if((response.status===401||csrfRefused)&&renew) {
       await bootstrap();
-      if(method==='GET')return api(path,undefined,false);
+      // Reads and idempotent safety actions (stop, disarm) retry once; other actions ask the operator.
+      if(method==='GET'||retry)return api(path,body,false,false);
       throw new Error('Your local session was renewed. Review the current state and submit the action again.');
     }
     let data;try{data=await response.json();}catch{throw new Error(`Local server returned an unreadable response (${response.status}).`);}
@@ -103,7 +106,7 @@ form('risk-form',(element,button)=>perform(button,async()=>{
   const values=Object.fromEntries([...new FormData(element)].map(([key,value])=>[key,Number(value)]));
   const result=await api('/api/risk',values);$('#risk-dirty').hidden=true;return result;
 },'Risk policy saved for future decisions. Demo execution disarmed; native backstops remain independent.'));
-$('#emergency-stop').addEventListener('click',()=>perform($('#emergency-stop'),()=>api('/api/emergency-stop',{}),'Emergency stop latched. New entries stopped; existing broker/manual positions were not liquidated.',{priority:true}));
+$('#emergency-stop').addEventListener('click',()=>perform($('#emergency-stop'),()=>api('/api/emergency-stop',{},true,true),'Emergency stop latched. New entries stopped; existing broker/manual positions were not liquidated.',{priority:true}));
 form('stop-reset-form',(element,button)=>perform(button,async()=>{
   const result=await api('/api/emergency-reset',{confirmation:$('#stop-phrase').value});$('#stop-phrase').value='';return result;
 },'Local stop cleared. Automation stays off; broker loss latches and unresolved intents remain intact.'));
@@ -152,7 +155,7 @@ form('arm-form',(element,button)=>perform(button,()=>{
   const bridge=state.bridge;if(!bridge.connected||!bridge.account||!bridge.spec)throw new Error('No fresh observed terminal route.');
   return api('/api/integration/arm',{account_id:bridge.account.account_id,platform:bridge.account.platform,server:bridge.account.server,symbol:bridge.spec.symbol,confirmation:$('#arm-phrase').value});
 },()=>{$('#arm-phrase').value='';return 'The matching observed demo route is armed. Independent server and native risk checks still control every entry.';}));
-$('#disarm-demo').addEventListener('click',()=>perform($('#disarm-demo'),()=>api('/api/integration/disarm',{}),'Demo entries disarmed. Existing protective stops remain with the broker.',{priority:true}));
+$('#disarm-demo').addEventListener('click',()=>perform($('#disarm-demo'),()=>api('/api/integration/disarm',{},true,true),'Demo entries disarmed. Existing protective stops remain with the broker.',{priority:true}));
 
 // Fetch within the authenticated session before offering a browser download.
 // This also gives expired sessions and server errors a useful, retryable surface.

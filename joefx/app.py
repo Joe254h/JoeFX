@@ -97,9 +97,17 @@ class LocalSecurity:
         scope.setdefault('state',{})['local_security']=self
         await self.app(scope,receive,secure_send)
 
-    def bootstrap(self):
+    def bootstrap(self,existing=None):
+        """Return (session, csrf). Reuse a still-valid session so tabs share one token.
+
+        Minting a new session per tab overwrote the shared cookie, so every older
+        tab's actions (including the emergency stop) failed CSRF validation.
+        """
         now=time.monotonic()
         self.sessions={k:v for k,v in self.sessions.items() if v['expires']>now}
+        if existing and existing in self.sessions:
+            self.sessions[existing]['expires']=now+8*3600
+            return existing,self.sessions[existing]['csrf']
         if len(self.sessions)>=128:
             self.sessions.pop(next(iter(self.sessions)))
         session=secrets.token_urlsafe(32); csrf=secrets.token_urlsafe(32)
@@ -162,7 +170,7 @@ def create_app(data_dir=None,testing=False):
     def health():return {'app':'JoeFX','version':'0.1.0','status':'ok','execution_scope':'paper and explicitly armed demo only'}
     @app.get('/api/bootstrap')
     def bootstrap(request:Request):
-        session,csrf=request.state.local_security.bootstrap()
+        session,csrf=request.state.local_security.bootstrap(request.cookies.get('joefx_session'))
         response=JSONResponse({'csrf_token':csrf,'app':'JoeFX','session_hours':8})
         response.set_cookie('joefx_session',session,httponly=True,samesite='strict',secure=False,max_age=8*3600,path='/api')
         return response
