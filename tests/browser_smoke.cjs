@@ -355,12 +355,13 @@ let browser;
   const shots=process.env.JOEFX_SCREENSHOTS_DIR;
   if(shots){
     fs.mkdirSync(shots,{recursive:true});
-    await page.setViewportSize({width:1440,height:1000});
-    await page.evaluate(()=>window.scrollTo(0,0));
-    await page.screenshot({path:path.join(shots,'overview-desktop.png'),fullPage:true});
-    await page.setViewportSize({width:320,height:1000});
-    await page.evaluate(()=>window.scrollTo(0,0));
-    await page.screenshot({path:path.join(shots,'overview-mobile.png'),fullPage:true});
+    // A viewport as tall as the page keeps the sticky status bar at the end of the image.
+    for(const [width,file] of [[1440,'overview-desktop.png'],[320,'overview-mobile.png']]){
+      await page.setViewportSize({width,height:1000});
+      const height=await page.evaluate(()=>document.documentElement.scrollHeight);
+      await page.setViewportSize({width,height});await page.evaluate(()=>window.scrollTo(0,0));await page.waitForTimeout(400);
+      await page.screenshot({path:path.join(shots,file)});
+    }
   }
   fs.writeFileSync(path.join(output,'browser-results.json'),JSON.stringify({date:new Date().toISOString(),checks:results,downloadEvidence,browser:await browser.version()},null,2));
   console.log(JSON.stringify({passed:results.length,checks:results,downloadEvidence,browser:await browser.version(),artifacts:output},null,2));

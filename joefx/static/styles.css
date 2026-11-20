@@ -56,7 +56,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--canvas); color: var(--ink); padding-bottom: var(--status); }
+body { margin: 0; background: var(--canvas); color: var(--ink); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 button, a, input, select, textarea, summary { transition: color .12s ease, background-color .12s ease, border-color .12s ease; }
@@ -349,7 +349,7 @@ details[open] > summary { margin-bottom: 8px; }
 .blockers li { margin: 3px 0; }
 
 /* ---- Status bar (the dark band) ------------------------------------------------------------- */
-.statusbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: var(--status); display: flex; align-items: center; gap: 0; padding: 0 12px; background: var(--tape); color: var(--tape-dim); font: 11px var(--mono); white-space: nowrap; overflow: hidden; }
+.statusbar { position: sticky; bottom: 0; z-index: 30; height: var(--status); display: flex; align-items: center; gap: 0; padding: 0 12px; background: var(--tape); color: var(--tape-dim); font: 11px var(--mono); white-space: nowrap; overflow: hidden; }
 .statusbar > * { padding: 0 12px; border-right: 1px solid #2a2e35; line-height: var(--status); min-width: 0; }
 .statusbar > *:first-child { padding-left: 0; }
 .statusbar > *:last-child { border-right: 0; padding-right: 0; }
