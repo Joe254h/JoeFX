@@ -26,11 +26,18 @@ ROOT=Path(__file__).resolve().parent.parent
 MAX_BODY=2_000_000
 ORIGINS={'http://127.0.0.1:8765','http://localhost:8765'}
 HOSTS={'127.0.0.1:8765','localhost:8765','127.0.0.1','localhost'}
+# Hosted research demo (Vercel; entered only from main.py). Nothing on the other
+# end of these paths exists there: no terminal, no order authority, no background
+# work and no long-lived connections. They are refused before any handler or
+# bridge-key check runs.
+HOSTED_REFUSED=('/api/bridge/','/api/integration/','/api/market/use-terminal','/api/automation','/api/stream')
+HOSTED_REFUSAL=('Not available in the hosted research demo: it has no terminal connection, no order '
+                'authority and no background work. Run JoeFX on your own computer for this.')
 
 
 class LocalSecurity:
-    def __init__(self,app,service,testing=False):
-        self.app=app; self.service=service; self.testing=testing; self.sessions={}
+    def __init__(self,app,service,testing=False,hosted=False):
+        self.app=app; self.service=service; self.testing=testing; self.hosted=hosted; self.sessions={}
 
     async def __call__(self,scope,receive,send):
         if scope['type']!='http':
@@ -46,15 +53,23 @@ class LocalSecurity:
                     (b'referrer-policy',b'no-referrer'),(b'cache-control',b'no-store'),
                     (b'permissions-policy',b'camera=(), microphone=(), geolocation=()')]
             await send(message)
-        if sum(k.lower()==b'host' for k,v in pairs)!=1 or headers.get('host','').lower() not in HOSTS:
+        host=headers.get('host','').lower()
+        if sum(k.lower()==b'host' for k,v in pairs)!=1 or (not host if self.hosted else host not in HOSTS):
+            if self.hosted:logger.warning('Hosted request refused: missing or repeated Host header')
             await respond(400,'Host must be the local JoeFX address'); return
         client=(scope.get('client') or ('',0))[0]
-        if not self.testing and client not in ('127.0.0.1','::1'):
+        if not self.testing and not self.hosted and client not in ('127.0.0.1','::1'):
             await respond(403,'JoeFX accepts local clients only'); return
+        # Hosted: the platform routes by Host, so the guard that matters is same-origin.
         origin=headers.get('origin')
-        if origin is not None and origin not in ORIGINS:
+        if origin is not None and origin not in ({f'https://{host}',f'http://{host}'} if self.hosted else ORIGINS):
+            if self.hosted:logger.warning('Hosted request refused: origin %r does not match host %r',origin[:200],host[:200])
             await respond(403,'Origin is not allowed'); return
-        if headers.get('sec-fetch-site')=='cross-site':
+        path=scope['path']; api=path.startswith('/api/')
+        # A hosted link opened from chat, GitHub or Vercel's login redirect is a cross-site
+        # top-level navigation: it may load the page and its assets, never the API.
+        navigation=self.hosted and scope['method'] in ('GET','HEAD') and not api
+        if headers.get('sec-fetch-site')=='cross-site' and not navigation:
             await respond(403,'Cross-site access is not allowed'); return
         try:
             length=int(headers.get('content-length','0'))
@@ -63,7 +78,8 @@ class LocalSecurity:
             await respond(400,'Invalid content length'); return
         if length>MAX_BODY:
             await respond(413,'Request body exceeds 2 MB'); return
-        path=scope['path']; api=path.startswith('/api/')
+        if self.hosted and path.startswith(HOSTED_REFUSED):
+            await respond(403,HOSTED_REFUSAL); return
         if path.startswith('/api/bridge/'):
             provided=headers.get('x-joefx-bridge-key','')
             if not provided or not secrets.compare_digest(provided.encode('utf-8'),self.service.store.bridge_key.encode('ascii')):
@@ -133,7 +149,8 @@ async def automation_tick(service):
             logger.exception('Could not switch paper automation off; will retry next tick')
 
 
-def create_app(data_dir=None,testing=False):
+def create_app(data_dir=None,testing=False,hosted=False):
+    """Build the app. hosted=True is the research-only Vercel demo and is passed only by main.py."""
     service=Service(data_dir or os.environ.get('JOEFX_DATA_DIR') or ROOT/'.runtime')
     @asynccontextmanager
     async def lifespan(app):
@@ -141,7 +158,8 @@ def create_app(data_dir=None,testing=False):
             while True:
                 await asyncio.sleep(2)
                 await automation_tick(service)
-        task=None if testing else asyncio.create_task(automation_loop())
+        task=None if testing or hosted else asyncio.create_task(automation_loop())
+        app.state.automation_task=task
         yield
         service.events.close()  # end open SSE streams so shutdown is not held open
         if task:
@@ -149,8 +167,8 @@ def create_app(data_dir=None,testing=False):
             with suppress(asyncio.CancelledError):await task
     app=FastAPI(title='JoeFX local research workbench',version='0.1.0',lifespan=lifespan,
                 docs_url=None,redoc_url=None,openapi_url=None)
-    app.state.service=service
-    app.add_middleware(LocalSecurity,service=service,testing=testing)
+    app.state.service=service; app.state.hosted=hosted; app.state.automation_task=None
+    app.add_middleware(LocalSecurity,service=service,testing=testing,hosted=hosted)
 
     @app.exception_handler(Conflict)
     async def conflict_handler(request,error):return JSONResponse({'detail':str(error)},status_code=409)
@@ -167,12 +185,13 @@ def create_app(data_dir=None,testing=False):
         return JSONResponse({'detail':'Invalid request','issues':issues},status_code=422)
 
     @app.get('/api/health')
-    def health():return {'app':'JoeFX','version':'0.1.0','status':'ok','execution_scope':'paper and explicitly armed demo only'}
+    def health():return {'app':'JoeFX','version':'0.1.0','status':'ok','hosted':hosted,
+                         'execution_scope':'paper only (hosted research demo)' if hosted else 'paper and explicitly armed demo only'}
     @app.get('/api/bootstrap')
     def bootstrap(request:Request):
         session,csrf=request.state.local_security.bootstrap(request.cookies.get('joefx_session'))
-        response=JSONResponse({'csrf_token':csrf,'app':'JoeFX','session_hours':8})
-        response.set_cookie('joefx_session',session,httponly=True,samesite='strict',secure=False,max_age=8*3600,path='/api')
+        response=JSONResponse({'csrf_token':csrf,'app':'JoeFX','session_hours':8,'hosted':hosted})
+        response.set_cookie('joefx_session',session,httponly=True,samesite='strict',secure=hosted,max_age=8*3600,path='/api')
         return response
     @app.get('/api/state')
     def state():return service.state()
