@@ -78,6 +78,6 @@ All application source is supplied. The GitHub repository is `Joe254h/JoeFX`; co
 
 To regenerate a source-only ZIP with per-file SHA256 verification, run `python tools/package_source.py --output ..\JoeFX-source.zip`. It excludes runtime data, environments, secrets, compiled EAs and test artifacts; platform integration ZIPs separately include the available compiled MT5 file.
 
-No domain or hosting purchase is required. See [deployment ideas](docs/DEPLOYMENT.md) for private remote access, a future authenticated public gateway, and why free static hosting cannot operate a Windows MetaTrader terminal.
+No domain or hosting purchase is required. The linked Vercel project serves a research-only [hosted demo](docs/VERCEL.md) with no terminal bridge, demo arming or automation. See [deployment ideas](docs/DEPLOYMENT.md) for private remote access, a future authenticated public gateway, and why free static hosting cannot operate a Windows MetaTrader terminal.
 
 The project source is MIT licensed. Referenced repositories are research evidence, not bundled implementations or endorsements. Dependencies retain their own licences. No trading return is promised.

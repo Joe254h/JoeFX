@@ -115,6 +115,9 @@ test that fails on the old code.
 | 18 | Idle automation ticks computed indicators (regression from #13) | 826 ms CPU per idle tick at 20,000 bars | `b7fcc4c` cheap checks first: 28 ms |
 | 19 | Follower tabs flapped to Polling under throttled timers | Fake-clock jump of 44 s: "Polling" with the owner alive | `5c57941` ask the owner before falling back |
 
+| 20 | Every Vercel deployment failed, including the first on `main` | Build log: `FASTAPI_ENTRYPOINT_NOT_FOUND`; the only candidate was `tests/fixtures/build_state_v1.py`. Had it built, the loopback host check would have answered 400 | `c6adedc` research-only hosted mode from `main.py` (no bridge, arming, automation or stream), `.vercelignore` |
+| 21 | Each push to the PR branch ran CI twice | Runs 3 (push) and 4 (pull_request) for the same commit; every check appeared twice on the PR | `8c279d3` push trigger for `main` only |
+
 Also added: an upgrade test from a real v1 database, a route sweep (every `/api` route,
 malformed input, asserting requests reach handlers), seeded valid-operation fuzzing,
 a soak, coverage of weight loading and Ollama, the Scanner and Kronos panel in the
