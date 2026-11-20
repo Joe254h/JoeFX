@@ -111,6 +111,12 @@ jobs:
         env:
           JOEFX_BROWSER_CHANNEL: chromium
           JOEFX_BROWSER_ARTIFACTS: ${{ runner.temp }}/browser
+      - name: Multi-tab check on fresh data (one shared stream; stop works from any tab)
+        run: |
+          pkill -f "python -m joefx" || true; sleep 1
+          JOEFX_DATA_DIR="$RUNNER_TEMP/joefx-multitab" nohup python -m joefx > "$RUNNER_TEMP/server-multitab.log" 2>&1 &
+          for i in $(seq 40); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 1; done
+          node tests/browser_multitab.cjs
       - name: Upload browser artifacts
         if: failure()
         uses: actions/upload-artifact@v7

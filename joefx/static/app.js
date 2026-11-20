@@ -184,8 +184,17 @@ for(const link of document.querySelectorAll('a[download]'))link.addEventListener
 // a 'state' event says something changed. Polling is the fallback when the
 // stream is down. Stream events are notifications only and carry no authority.
 let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
+// One stream per browser, not per tab. Browsers allow about six HTTP/1.1
+// connections per site; with one stream per tab, six tabs used every slot and
+// no request from any tab (including Emergency stop) could reach the server.
+// The tab holding a Web Lock owns the single EventSource and relays events to
+// the other tabs over a BroadcastChannel; when it closes, another tab takes over.
+const STREAM_LOCK='joefx-live-stream',channel=('BroadcastChannel' in window)?new BroadcastChannel(STREAM_LOCK):null;
+let streamOwner=false,streamStarted=false,lastShared=0;
 function setLive(live,label) {
-  const next=label||(live?'Live':'Polling'),element=$('#stream-status');streamLive=live;if(!element)return;
+  const next=label||(live?'Live':'Polling'),element=$('#stream-status');streamLive=live;
+  if(streamOwner)channel?.postMessage({type:'_status',live,label:next});
+  if(!element)return;
   element.dataset.live=String(live);
   // role=status announces each change once; skip identical updates so screen readers are not spammed.
   if($('#stream-status-text').textContent!==next)text('stream-status-text',next);
@@ -195,35 +204,63 @@ function scheduleRefresh() {
   refreshTimer=setTimeout(()=>{refreshTimer=null;if(!actionBusy&&!document.hidden)refresh().catch(()=>{});},350);
 }
 function tick(id,value){const element=document.getElementById(id);if(!element)return;element.textContent=value;element.classList.remove('flash');void element.offsetWidth;element.classList.add('flash');}
-function onQuote(event) {
-  const q=JSON.parse(event.data).data,digits=q.digits??5;
+function onQuote(raw) {
+  const q=JSON.parse(raw).data,digits=q.digits??5;
   tick('live-quote-symbol',q.symbol);tick('live-quote-bid',number(q.bid,digits));tick('live-quote-ask',number(q.ask,digits));
   text('live-quote-meta',`${q.platform} · spread ${number(q.spread,digits)} · ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
   $('#live-quote')?.removeAttribute('data-empty');
 }
-function onReplay(event) {
-  const r=JSON.parse(event.data).data;
+function onReplay(raw) {
+  const r=JSON.parse(raw).data;
   text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars} · equity ${money(r.equity)}${r.side!=='hold'?` · ${r.side.toUpperCase()} setup${r.accepted?' taken':' skipped'}`:''}`);
+}
+const STREAM_EVENTS=['hello','state','library','quote','replay','forecast','scan'];
+function dispatchStream(type,raw) {
+  if(type==='hello'){setLive(true);scheduleRefresh();}
+  else if(type==='state'||type==='library')scheduleRefresh();
+  else if(type==='quote')onQuote(raw);
+  else if(type==='replay')onReplay(raw);
+  else if(type==='forecast'){const f=JSON.parse(raw).data;text('live-replay',`Kronos · ${f.symbol} · ${f.headline}`);scheduleRefresh();}
+  else if(type==='scan'){const s=JSON.parse(raw).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);}
 }
 function openStream() {
   if(!('EventSource' in window))return;
   stream?.close();stream=new EventSource('/api/stream');
-  stream.addEventListener('hello',()=>{setLive(true);scheduleRefresh();});
-  stream.addEventListener('state',scheduleRefresh);
-  stream.addEventListener('library',scheduleRefresh);
-  stream.addEventListener('quote',onQuote);
-  stream.addEventListener('replay',onReplay);
-  stream.addEventListener('forecast',event=>{const f=JSON.parse(event.data).data;text('live-replay',`Kronos · ${f.symbol} · ${f.headline}`);scheduleRefresh();});
-  stream.addEventListener('scan',event=>{const s=JSON.parse(event.data).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);});
+  for(const type of STREAM_EVENTS)stream.addEventListener(type,event=>{dispatchStream(type,event.data);channel?.postMessage({type,raw:event.data});});
   stream.onerror=()=>{
     setLive(false,'Reconnecting');
     // CLOSED usually means the session expired (401): renew it, then reopen.
     if(stream.readyState===EventSource.CLOSED)setTimeout(()=>bootstrap().then(openStream).catch(()=>setLive(false,'Polling')),3000);
   };
 }
+function startStream() {
+  if(streamStarted)return;streamStarted=true;
+  if(channel&&navigator.locks) {
+    channel.onmessage=({data})=>{
+      if(streamOwner){if(data?.type==='_status?')channel.postMessage({type:'_status',live:streamLive,label:$('#stream-status-text')?.textContent});return;}
+      lastShared=Date.now();
+      if(data?.type==='_status')setLive(data.live,data.label);
+      else if(STREAM_EVENTS.includes(data?.type))dispatchStream(data.type,data.raw);
+    };
+    // Granted to one tab at a time and held until that tab closes; the others wait in line.
+    navigator.locks.request(STREAM_LOCK,()=>new Promise(()=>{streamOwner=true;openStream();}));
+    channel.postMessage({type:'_status?'});
+    setInterval(()=>{
+      if(streamOwner)channel.postMessage({type:'_status',live:streamLive,label:$('#stream-status-text')?.textContent});
+      else if(streamLive&&Date.now()-lastShared>30000)setLive(false,'Polling');  // owner gone quiet: poll
+    },10000);
+  } else {
+    // No Web Locks/BroadcastChannel: one stream per tab, released while the tab is hidden.
+    openStream();
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){stream?.close();stream=null;setLive(false,'Paused');}
+      else if(!stream)openStream();
+    });
+  }
+}
 
 async function connect() {
-  try{await bootstrap();await refresh();openStream();}
+  try{await bootstrap();await refresh();startStream();}
   catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
 }
 $('#retry').addEventListener('click',()=>connect());
