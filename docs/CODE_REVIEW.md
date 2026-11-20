@@ -118,6 +118,7 @@ test that fails on the old code.
 | 20 | Every Vercel deployment failed, including the first on `main` | Build log: `FASTAPI_ENTRYPOINT_NOT_FOUND`; the only candidate was `tests/fixtures/build_state_v1.py`. Had it built, the loopback host check would have answered 400 | `c6adedc` research-only hosted mode from `main.py` (no bridge, arming, automation or stream), `.vercelignore` |
 | 21 | Each push to the PR branch ran CI twice | Runs 3 (push) and 4 (pull_request) for the same commit; every check appeared twice on the PR | `8c279d3` push trigger for `main` only |
 | 22 | Browser fixture checks failing since the instrument registry | `--observations-only`: gold costs shown as 0.400 USD/oz and an outdated unit label expectation; the mode had not been rerun after `612124d` | `9d155e0` costs show the decimals they need; expectation follows the registry wording |
+| 23 | Position size and scanner understated the binding risk limit | With daily loss at 0.3% and per-entry risk at 0.5%, the size tool reported 0.5% and too little equity for a minimum lot; the scanner overstated the budget. Lot sizes were right (they come from `evaluate_risk`) | `4e60f02` lowest of per-entry, aggregate, daily-loss and drawdown limits |
 
 Terminal redesign (same day): the user judged the UI AI-generated. Removed the
 page slogans, aphorisms, arrows, pill badges, info boxes and giant figures, and
@@ -132,5 +133,5 @@ a soak, coverage of weight loading and Ollama, the Scanner and Kronos panel in t
 browser smoke test, a multi-tab browser test and a CI workflow (Ubuntu and Windows,
 Python 3.11 and 3.13). An earlier version of the route sweep passed hollowly: a
 mid-sweep bootstrap made every later POST fail authentication before reaching a
-handler; it now asserts that requests get through. Tests after the hosted mode
-(defects 20-21): 258 passed on Python 3.13, 4 optional skips. See [REAL_MONEY_READINESS.md](REAL_MONEY_READINESS.md).
+handler; it now asserts that requests get through. Tests now: 277 passed on
+Python 3.13 (4 optional skips) and 268 on 3.11. See [REAL_MONEY_READINESS.md](REAL_MONEY_READINESS.md).

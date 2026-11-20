@@ -31,7 +31,7 @@ The UI now checks for status 200 and a nonempty body before offering a Blob down
 
 The UI was rebuilt as a research terminal (watchlist rail, instrument bar, chart with RSI pane and keyboard crosshair, position-size panel, status bar, command palette) after the previous design was judged AI-generated. Run in headless Chromium 153 through Playwright with a fresh data directory:
 
-- `browser_smoke.cjs`: **22/22 checks**, twice in a row. New checks: the watchlist lists 30 instruments with provenance, arrow keys move focus without opening, opening asks before resetting paper progress and Cancel keeps the instrument; position size says "No trade" at $50 and floors a size at $25,000 without changing state; keyboard crosshair, OHLC readout and indicator toggles; palette and number keys.
+- `browser_smoke.cjs`: **22/22 checks**, twice in a row. New checks: the watchlist lists 30 instruments with provenance, arrow keys move focus without opening, opening asks before resetting paper progress and Cancel keeps the instrument; position size says "No trade" at $50 and floors a size at $25,000 without changing state; keyboard crosshair, OHLC readout and indicator toggles; palette navigation, and single keys trigger nothing (WCAG 2.1.4).
 - `--observations-only`: **11/11**. Two of its checks had been failing since the instrument registry change (`612124d`) and are fixed in `9d155e0`. This mode aborts every non-GET request, which is why the read-only position size is a GET.
 - `browser_multitab.cjs`: passes.
 - All views: 0 axe WCAG 2.1 A/AA violations and no horizontal overflow at 320, 768, 1024 and 1440 px.
