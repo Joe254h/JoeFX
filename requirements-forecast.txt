@@ -6,7 +6,8 @@
 # Weights (Kronos-mini ~16 MB + Kronos-Tokenizer-2k ~16 MB) download from
 # Hugging Face on first use and are cached by huggingface_hub.
 torch>=2.2
-numpy==2.5.5
+numpy==2.5.5; python_version >= "3.12"
+numpy==2.4.6; python_version < "3.12"  # last numpy with Python 3.11 wheels
 pandas==3.1.1
 einops==0.8.1
 safetensors==0.8.0
