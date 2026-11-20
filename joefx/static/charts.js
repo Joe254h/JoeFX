@@ -6,59 +6,118 @@ function svgNode(name, attrs = {}, content = '') {
   if (content) element.textContent = content;
   return element;
 }
-// Roles: up/down = candle direction only; ema20/ema50 = series only; cursor = live replay position.
-const colors = {grid:'#e8eaed', muted:'#6b717a', text:'#101318', up:'#0a7a4a', down:'#c42b3b', ema20:'#101318', ema50:'#3567b8', cursor:'#ff5b14', fill:'#eef0f3', label:'#101318', labelText:'#ffffff'};
+// Roles: up/down = candle direction only; ema20/ema50/rsi = their series only; cursor = replay position (signal).
+const colors = {grid:'#eceef1', rule:'#d5d9de', muted:'#676e78', text:'#0f1216', up:'#08784a', down:'#c42b3b', ema20:'#0f1216', ema50:'#2f62b3', rsi:'#7a4fa3', cursor:'#ff5b14', fill:'#eef0f3', label:'#0f1216', labelText:'#ffffff'};
 const MONO = "'IBM Plex Mono',ui-monospace,Consolas,monospace";
 function frame(target, height, label) {
   const width = Math.max(220, target.clientWidth), svg = svgNode('svg', {viewBox:`0 0 ${width} ${height}`, 'aria-hidden':'true'});
   target.setAttribute('aria-label', label); target.replaceChildren(svg);
   return {width, svg};
 }
-export function priceChart(state, range = 60, follow = false) {
+// Price chart: candles, optional EMA 20/50, optional RSI(14) pane, replay cursor,
+// last-price label, and a crosshair driven by pointer or arrow keys. The OHLC
+// readout lives in #chart-legend (HTML) so it stays legible and selectable.
+const fmtTime = value => new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
+function legend(bar, row, prior, digits, show) {
+  const target=document.getElementById('chart-legend'); if(!target)return;
+  const item=(label,value,cls='')=>{const span=document.createElement('span');if(cls)span.className=cls;span.append(`${label} `);const b=document.createElement('b');b.textContent=value;span.append(b);return span;};
+  const change=prior?(bar.close/prior.close-1)*100:null;
+  const parts=[item('',`${fmtTime(bar.time)} UTC`),item('O',number(bar.open,digits)),item('H',number(bar.high,digits)),item('L',number(bar.low,digits)),item('C',number(bar.close,digits))];
+  if(change!=null){const span=item('',`${change>=0?'+':''}${number(change,2)}%`);span.querySelector('b').className=change<0?'negative':'positive';parts.push(span);}
+  if(show.ema20&&Number.isFinite(row?.ema20))parts.push(item('EMA20',number(row.ema20,digits),'k-ema20'));
+  if(show.ema50&&Number.isFinite(row?.ema50))parts.push(item('EMA50',number(row.ema50,digits),'k-ema50'));
+  if(show.rsi&&Number.isFinite(row?.rsi14))parts.push(item('RSI',number(row.rsi14,1),'k-rsi'));
+  target.replaceChildren(...parts);
+}
+// The crosshair survives redraws (stream events re-render the chart) while it points at a bar in view.
+let pinned = null;
+export function priceChart(state, range = 60, follow = false, show = {ema20:true, ema50:true, rsi:true}) {
   const target = document.getElementById('price-chart');
   if (!target.clientWidth || !state?.market?.candles?.length) return;
   const all = state.market.candles, cursor = state.paper.cursor, end = follow ? Math.min(cursor, all.length) : all.length;
-  const bars = all.slice(Math.max(0, end-range), end), digits = state.market.spec.digits, height = target.clientHeight || 300;
-  const {width, svg} = frame(target, height, `${state.market.symbol} research bid candles, ${bars.length} H1 bars, UTC. ${state.market.source.label}`);
-  const left=5, right=Math.min(75,width*.25), top=17, bottom=35, pw=width-left-right, ph=height-top-bottom;
+  const bars = all.slice(Math.max(0, end-range), end), digits = state.market.spec.digits, height = target.clientHeight || 420;
+  const {width, svg} = frame(target, height, `${state.market.symbol} research bid candles, ${bars.length} H1 bars to ${fmtTime(bars.at(-1).time)} UTC, last close ${number(bars.at(-1).close,digits)}. ${state.market.source.label}. Arrow keys move the crosshair.`);
   const series = new Map(state.market.analysis.series.map(row => [row.time,row]));
-  const lows = bars.flatMap(bar => [bar.low, series.get(bar.time)?.ema20, series.get(bar.time)?.ema50]).filter(Number.isFinite);
-  const highs = bars.flatMap(bar => [bar.high, series.get(bar.time)?.ema20, series.get(bar.time)?.ema50]).filter(Number.isFinite);
-  let low=Math.min(...lows), high=Math.max(...highs), padding=(high-low || high*.001)*.12; low-=padding; high+=padding;
+  const left=4, right=Math.min(72,Math.max(56,width*.12)), top=8, axis=20, rsiH=show.rsi?Math.round(height*.2):0, gap=show.rsi?12:0;
+  const priceBottom=height-axis-rsiH-gap, ph=priceBottom-top, pw=width-left-right;
+  const keys=['ema20','ema50'].filter(k=>show[k]);
+  const lows=bars.flatMap(bar=>[bar.low,...keys.map(k=>series.get(bar.time)?.[k])]).filter(Number.isFinite);
+  const highs=bars.flatMap(bar=>[bar.high,...keys.map(k=>series.get(bar.time)?.[k])]).filter(Number.isFinite);
+  let low=Math.min(...lows), high=Math.max(...highs); const padding=(high-low||high*.001)*.08; low-=padding; high+=padding;
   const x=i=>left+pw*(i+.5)/bars.length, y=value=>top+(high-value)/(high-low)*ph;
-  for(let i=0;i<5;i++) {
+  for(let i=0;i<5;i++){
     const value=low+(high-low)*i/4, py=y(value);
     svg.append(svgNode('line',{x1:left,y1:py,x2:width-right,y2:py,stroke:colors.grid,'stroke-width':1}));
-    svg.append(svgNode('text',{x:width-right+8,y:py+4,fill:colors.muted,'font-size':10,'font-family':MONO},number(value,digits)));
+    svg.append(svgNode('text',{x:width-right+6,y:py+3,fill:colors.muted,'font-size':10,'font-family':MONO},number(value,digits)));
   }
-  const ticks=width<400?2:width<650?3:4;
-  for(let i=0;i<ticks;i++) {
+  const ticks=width<420?2:width<700?3:5;
+  for(let i=0;i<ticks;i++){
     const index=Math.round((bars.length-1)*i/(ticks-1)), px=x(index);
     const stamp=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',hour:'2-digit',hourCycle:'h23'}).format(new Date(bars[index].time));
-    svg.append(svgNode('text',{x:Math.max(5,Math.min(width-right-66,px-25)),y:height-10,fill:colors.muted,'font-size':10,'font-family':MONO},stamp));
+    svg.append(svgNode('line',{x1:px,y1:top,x2:px,y2:height-axis,stroke:colors.grid,'stroke-width':1}));
+    svg.append(svgNode('text',{x:Math.max(left,Math.min(width-right-62,px-28)),y:height-6,fill:colors.muted,'font-size':10,'font-family':MONO},stamp));
   }
-  const candleWidth=Math.max(1,Math.min(8,pw/bars.length*.58));
+  const candleWidth=Math.max(1,Math.min(8,pw/bars.length*.62));
   bars.forEach((bar,i)=>{
     const color=bar.close>=bar.open?colors.up:colors.down;
     svg.append(svgNode('line',{x1:x(i),y1:y(bar.high),x2:x(i),y2:y(bar.low),stroke:color,'stroke-width':1}));
     svg.append(svgNode('rect',{x:x(i)-candleWidth/2,y:Math.min(y(bar.open),y(bar.close)),width:candleWidth,height:Math.max(1,Math.abs(y(bar.close)-y(bar.open))),fill:color}));
   });
-  for(const [key,color] of [['ema20',colors.ema20],['ema50',colors.ema50]]) {
+  for(const [key,color] of [['ema20',colors.ema20],['ema50',colors.ema50]]){
+    if(!show[key])continue;
     const points=bars.map((bar,i)=>{const value=series.get(bar.time)?.[key];return Number.isFinite(value)?`${x(i)},${y(value)}`:null;}).filter(Boolean);
-    if(points.length) svg.append(svgNode('polyline',{points:points.join(' '),fill:'none',stroke:color,'stroke-width':1.25}));
+    if(points.length)svg.append(svgNode('polyline',{points:points.join(' '),fill:'none',stroke:color,'stroke-width':1.25}));
+  }
+  if(show.rsi){
+    const rTop=priceBottom+gap, rBottom=rTop+rsiH, ry=v=>rTop+(100-v)/100*rsiH;
+    svg.append(svgNode('line',{x1:left,y1:rTop-gap/2,x2:width,y2:rTop-gap/2,stroke:colors.rule,'stroke-width':1}));
+    for(const level of [30,70]){
+      svg.append(svgNode('line',{x1:left,y1:ry(level),x2:width-right,y2:ry(level),stroke:colors.grid,'stroke-dasharray':'3 3'}));
+      svg.append(svgNode('text',{x:width-right+6,y:ry(level)+3,fill:colors.muted,'font-size':10,'font-family':MONO},String(level)));
+    }
+    svg.append(svgNode('text',{x:left+2,y:rTop+10,fill:colors.muted,'font-size':10,'font-family':MONO},'RSI 14'));
+    const points=bars.map((bar,i)=>{const value=series.get(bar.time)?.rsi14;return Number.isFinite(value)?`${x(i)},${ry(value)}`:null;}).filter(Boolean);
+    if(points.length)svg.append(svgNode('polyline',{points:points.join(' '),fill:'none',stroke:colors.rsi,'stroke-width':1.2}));
+    svg.append(svgNode('line',{x1:left,y1:rBottom,x2:width-right,y2:rBottom,stroke:colors.grid}));
   }
   const cursorTime=all[Math.max(0,Math.min(cursor-1,all.length-1))].time, ci=bars.findIndex(bar=>bar.time===cursorTime);
-  if(ci>=0) svg.append(svgNode('line',{x1:x(ci),y1:top,x2:x(ci),y2:height-bottom,stroke:colors.cursor,'stroke-width':1.5}));
+  if(ci>=0)svg.append(svgNode('line',{x1:x(ci),y1:top,x2:x(ci),y2:height-axis,stroke:colors.cursor,'stroke-width':1.5}));
   const last=bars.at(-1), lastY=y(last.close);
   svg.append(svgNode('line',{x1:left,y1:lastY,x2:width-right,y2:lastY,stroke:colors.label,'stroke-width':.75,'stroke-dasharray':'2 3'}));
-  svg.append(svgNode('rect',{x:width-right+3,y:lastY-9,width:right-5,height:18,fill:colors.label}));
-  svg.append(svgNode('text',{x:width-right+8,y:lastY+3,fill:colors.labelText,'font-size':10,'font-family':MONO,'font-weight':500},number(last.close,digits)));
-  const cross=svgNode('g',{'visibility':'hidden'}), line=svgNode('line',{y1:top,y2:height-bottom,stroke:colors.muted,'stroke-dasharray':'2 3'});
-  const tip=svgNode('text',{x:left+4,y:11,fill:colors.text,'font-size':10,'font-family':MONO}); cross.append(line,tip);svg.append(cross);
-  const hit=svgNode('rect',{x:left,y:top,width:pw,height:ph,fill:'transparent'}); svg.append(hit);
-  hit.addEventListener('pointermove',event=>{const rect=svg.getBoundingClientRect(),px=(event.clientX-rect.left)*width/rect.width,index=Math.max(0,Math.min(bars.length-1,Math.floor((px-left)/pw*bars.length))),bar=bars[index];line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));tip.textContent=`${date(bar.time,true)} · O ${number(bar.open,digits)} H ${number(bar.high,digits)} L ${number(bar.low,digits)} C ${number(bar.close,digits)}`;cross.setAttribute('visibility','visible');});
-  hit.addEventListener('pointerleave',()=>cross.setAttribute('visibility','hidden'));
-  text('chart-context',`${follow?'Replay window':'Research history'} · ${bars.length} of ${all.length} bars · replay cursor ${cursor}/${all.length} at ${date(cursorTime,true)}${ci<0?' (outside this chart window)':''}. ${state.market.source.kind==='synthetic'?'Synthetic example, not a live quote.':'Independently verify bid data and UTC provenance.'}`);
+  svg.append(svgNode('rect',{x:width-right+2,y:lastY-8,width:right-2,height:16,fill:colors.label}));
+  svg.append(svgNode('text',{x:width-right+6,y:lastY+3,fill:colors.labelText,'font-size':10,'font-family':MONO,'font-weight':500},number(last.close,digits)));
+  // Crosshair: vertical line through both panes, horizontal price line and axis label.
+  const cross=svgNode('g',{visibility:'hidden'}), vline=svgNode('line',{y1:top,y2:height-axis,stroke:colors.text,'stroke-width':.75,'stroke-dasharray':'3 3'});
+  const hline=svgNode('line',{x1:left,x2:width-right,stroke:colors.text,'stroke-width':.75,'stroke-dasharray':'3 3'});
+  const tag=svgNode('rect',{x:width-right+2,width:right-2,height:16,fill:colors.text}), tagText=svgNode('text',{x:width-right+6,fill:colors.labelText,'font-size':10,'font-family':MONO});
+  cross.append(vline,hline,tag,tagText);svg.append(cross);
+  let index=bars.length-1;
+  const place=(i,price=null)=>{
+    index=Math.max(0,Math.min(bars.length-1,i));const bar=bars[index],value=price??bar.close,py=y(value);
+    vline.setAttribute('x1',x(index));vline.setAttribute('x2',x(index));hline.setAttribute('y1',py);hline.setAttribute('y2',py);
+    tag.setAttribute('y',py-8);tagText.setAttribute('y',py+3);tagText.textContent=number(value,digits);
+    cross.setAttribute('visibility','visible');legend(bar,series.get(bar.time),bars[index-1],digits,show);
+    pinned={symbol:state.market.symbol,time:bar.time};
+  };
+  const reset=()=>{pinned=null;cross.setAttribute('visibility','hidden');legend(last,series.get(last.time),bars.at(-2),digits,show);};
+  const restore=pinned&&pinned.symbol===state.market.symbol?bars.findIndex(bar=>bar.time===pinned.time):-1;
+  if(restore>=0)place(restore);else reset();
+  const hit=svgNode('rect',{x:left,y:top,width:pw,height:height-axis-top,fill:'transparent'});svg.append(hit);
+  hit.addEventListener('pointermove',event=>{
+    const rect=svg.getBoundingClientRect(),px=(event.clientX-rect.left)*width/rect.width,py=(event.clientY-rect.top)*height/rect.height;
+    const price=py<=priceBottom?high-(py-top)/ph*(high-low):null;
+    place(Math.floor((px-left)/pw*bars.length),price);
+  });
+  hit.addEventListener('pointerleave',reset);
+  target.onkeydown=event=>{
+    const step={ArrowLeft:-1,ArrowRight:1}[event.key];
+    if(step){event.preventDefault();place((cross.getAttribute('visibility')==='visible'?index:bars.length-1)+step);}
+    else if(event.key==='Home'){event.preventDefault();place(0);}
+    else if(event.key==='End'){event.preventDefault();place(bars.length-1);}
+    else if(event.key==='Escape'){reset();}
+  };
+  target.onblur=reset;
+  text('chart-context',`${follow?'Replay window':'History'} · ${bars.length} of ${all.length} bars · replay cursor ${cursor}/${all.length}${ci<0?' (outside this window)':''} · ${state.market.source.kind==='synthetic'?'synthetic sample, not a live quote':'verify bid data and UTC provenance'}`);
   table('ohlc-table','Latest dataset candles · UTC',[{label:'Time',value:b=>date(b.time,true)},{label:'Open',value:b=>number(b.open,digits)},{label:'High',value:b=>number(b.high,digits)},{label:'Low',value:b=>number(b.low,digits)},{label:'Close',value:b=>number(b.close,digits)}],bars.slice(-6));
 }
 export function forecastChart(state) {

@@ -1,5 +1,5 @@
 import {$,node,text,number,money,percent,human,date,tag,safeLink,empty,definitions,table,signed,shortDetail} from './ui.js';
-import {priceChart,equityChart} from './charts.js';
+import {equityChart} from './charts.js';
 
 function auditSummary(record) {
   const value=record.detail;
@@ -62,24 +62,25 @@ export function configureForms(state, previousSymbol) {
   if(!previousSymbol) { $('#strategy').value=state.strategy;$('#paper-cash').value=state.paper.starting_cash; }
 }
 
-export function renderOverview(state,range,follow) {
+export function renderOverview(state) {
   const market=state.market,paper=state.paper,spec=market.spec,bars=market.candles,last=bars.at(-1),prior=bars.at(-2),analysis=market.analysis;
+  const pnl=state.account.equity-paper.starting_cash;
   text('paper-equity',money(state.account.equity));
-  text('paper-pnl',`${state.account.equity-paper.starting_cash>=0?'+':''}${money(state.account.equity-paper.starting_cash)} from ${money(paper.starting_cash)} simulated cash`);
+  text('paper-pnl',`${pnl>=0?'+':''}${money(pnl)} on ${money(paper.starting_cash)}`);
   text('risk-budget',money(state.account.equity*state.policy.risk_per_trade_pct/100));
-  text('risk-budget-note',`${number(state.policy.risk_per_trade_pct,2)}% nominal · minimum lots can block entries`);
+  text('risk-budget-note',`${number(state.policy.risk_per_trade_pct,2)}% per entry`);
   text('replay-progress',`${paper.cursor} / ${bars.length}`);
-  text('replay-time',`${date(bars[Math.min(paper.cursor-1,bars.length-1)].time)}`);
-  text('paper-exposure',`${paper.positions.length} ${paper.positions.length===1?'position':'positions'}`);
-  text('exposure-note',paper.positions.length?`${number(paper.positions.reduce((sum,p)=>sum+p.volume,0),2)} simulated lots`:'No open simulated positions');
+  text('replay-time',`${date(bars[Math.min(paper.cursor-1,bars.length-1)].time,true)}`);
+  text('paper-exposure',paper.positions.length?`${number(paper.positions.reduce((sum,p)=>sum+p.volume,0),2)} lots`:'Flat');
+  text('exposure-note',`${paper.positions.length} open · ${paper.trades.length} closed`);
   text('chart-symbol',market.symbol);text('latest-price',number(last.close,spec.digits));
-  const change=(last.close/prior.close-1)*100; text('price-change',`${change>=0?'+':''}${percent(change)} last bar`);$('#price-change').className=`mono small ${change<0?'negative':'positive'}`;
+  const change=(last.close/prior.close-1)*100; text('price-change',`${change>=0?'+':''}${percent(change)}`);$('#price-change').className=change<0?'negative':'positive';
   text('chart-unit',instrumentOption(state,market.symbol)?.price_unit||'quote price');
   const decision=paper.last_decision,area=$('#decision-content');
   area.replaceChildren();
   if(!decision) {
     text('decision-badge','WAITING');$('#decision-badge').className='tag';
-    area.append(node('h3','No replay decision yet','decision-title'),node('p','Advance the paper replay to inspect a closed-bar setup and its independent risk checks.'));
+    area.append(node('h3','None yet','decision-title'),node('p','Step the paper replay to see a closed-bar setup and its risk checks.'));
   } else {
     const risk=decision.risk,side=decision.signal?.side||'hold';
     text('decision-badge',risk?.accepted?'PAPER ELIGIBLE':risk?'SKIPPED':side.toUpperCase());
@@ -91,21 +92,20 @@ export function renderOverview(state,range,follow) {
   }
   const indicators=$('#indicator-grid');indicators.replaceChildren();
   for(const [name,value] of [['RSI 14',number(analysis.rsi14,1)],['ADX 14',number(analysis.adx14,1)],['ATR 14',number(analysis.atr14,spec.digits)],['Regime',human(analysis.regime)]]) { const dl=node('dl');dl.append(node('dt',name),node('dd',value));indicators.append(dl); }
-  const recent=[...state.audit].reverse().slice(0,5);
+  const recent=[...state.audit].reverse().slice(0,6);
   const cols=[{label:'Time (UTC)',value:r=>date(r.time),className:'mono'},{label:'Event',value:r=>human(r.event)},{label:'Detail',value:auditSummary}];
-  table('recent-activity','Latest local events',cols,recent,'No activity yet. Load a sample or run a paper experiment.');
-  priceChart(state,range,follow);
+  table('recent-activity','Latest local events',cols,recent,'No activity yet.');
 }
 
 export function renderLab(state) {
   const spec=state.market.spec;
   definitions('lab-spec',[['Instrument',state.market.symbol],['Tick size',number(spec.tick_size,spec.digits)],['Tick value / lot',money(spec.tick_value)],['Minimum / step',`${spec.volume_min} / ${spec.volume_step} lots`],['Margin / lot',money(spec.margin_per_lot)],['Metadata',state.market.spec_basis]]);
-  text('dataset-count',`${state.market.candles.length} H1 BARS`);
+  text('dataset-count',`${state.market.candles.length} H1 bars loaded`);
   $('#use-terminal').disabled=!state.bridge.connected;
   text('terminal-import-help',state.bridge.connected?`${state.bridge.account.platform} · ${state.bridge.spec?.symbol||'unknown symbol'} · verify the observed USD contract before import.`:'No terminal observed. Connect a desktop terminal to import its actual metadata.');
   const result=state.backtest;
   $('#backtest-empty').hidden=!!result;$('#backtest-result').hidden=!result;$('#backtest-result').dataset.ready=String(!!result);
-  text('backtest-symbol',result?`${result.symbol} / ${result.strategy.toUpperCase()}`:'NOT RUN');
+  text('backtest-symbol',result?`${result.symbol} · ${human(result.strategy)}`:'Not run');
   if(!result)return;
   const metrics=$('#backtest-metrics');metrics.replaceChildren();
   for(const [label,value,className] of [['Net P/L',`${result.net_pnl>0?'+':''}${money(result.net_pnl)}`,result.net_pnl<0?'negative':'positive'],['Ending equity',money(result.ending_cash),''],['Observed drawdown',percent(result.max_drawdown_pct),''],['Realized trades',result.trade_count,''],['Rejected entries',result.rejected_trade_count,''],['Profit factor',result.profit_factor===null?'Not defined':number(result.profit_factor,2),'']]) {
@@ -131,7 +131,7 @@ export function renderNews(state) {
   }
   const term=$('#news-search').value.toLowerCase(),tone=$('#news-tone').value;
   const filtered=state.news.items.filter(item=>(!tone||item.sentiment.label===tone)&&`${item.headline} ${item.source} ${item.currencies.join(' ')}`.toLowerCase().includes(term));
-  text('headline-count',`${filtered.length} ITEMS`);
+  text('headline-count',`${filtered.length} items`);
   const list=$('#headline-list');list.replaceChildren();
   if(!filtered.length)empty(list,state.news.items.length?'No headlines match these filters.':'No headlines cached. Refresh publishers or analyze a manually supplied headline.');
   for(const item of filtered.slice(0,40)) {
@@ -148,8 +148,8 @@ export function renderNews(state) {
   const licensed=$('#licensed-sources');licensed.replaceChildren(node('p','Licensed / manual-only sources:'));
   for(const item of state.news.licensed_sources)licensed.append(node('p',`${item.name}: not connected`));
   text('calendar-status',f.blackout?'BLACKOUT ACTIVE':'COVERAGE UNVERIFIED');text('calendar-warning',f.calendar_warning);
-  const official=$('#official-calendar-links');official.replaceChildren(...f.official_sources.map(source=>safeLink(source.url,source.name+' ↗')));
-  table('calendar-table','Operator-imported economic events · UTC',[{label:'Event',value:r=>r.name},{label:'Release (UTC)',value:r=>date(r.time,true)},{label:'Currency / impact',value:r=>`${r.currency} / ${r.impact}`},{label:'Actual / consensus',value:r=>`${r.actual??'—'} / ${r.forecast??'—'}`},{label:'Surprise',value:r=>r.surprise??'—'},{label:'Source',value:r=>safeLink(r.source_url,'Official link ↗')}],state.calendar.events,'No events imported. Check the official schedules; coverage is incomplete.');
+  const official=$('#official-calendar-links');official.replaceChildren(...f.official_sources.map(source=>safeLink(source.url,source.name)));
+  table('calendar-table','Operator-imported economic events · UTC',[{label:'Event',value:r=>r.name},{label:'Release (UTC)',value:r=>date(r.time,true)},{label:'Currency / impact',value:r=>`${r.currency} / ${r.impact}`},{label:'Actual / consensus',value:r=>`${r.actual??'—'} / ${r.forecast??'—'}`},{label:'Surprise',value:r=>r.surprise??'—'},{label:'Source',value:r=>safeLink(r.source_url,'Official source')}],state.calendar.events,'No events imported. Check the official schedules; coverage is incomplete.');
 }
 
 function tradeTable(id,rows,caption,digits=5) {
@@ -161,7 +161,11 @@ export function renderRisk(state) {
   const cost=value=>number(value,Math.abs(value*100-Math.round(value*100))>1e-9?3:2);
   text('paper-cost-summary',`Paper replay costs (${state.paper.symbol}): spread ${cost(metal?costs.spread_price:costs.spread_pips)} ${metal?'USD/oz':'pips'}; slippage ${cost(metal?costs.slippage_price:costs.slippage_pips)} ${metal?'USD/oz':'pips'} per leg; commission ${money(costs.commission_per_lot)} per lot round trip. These stored paper assumptions are independent of editable Strategy lab inputs.`);
   text('automation-status',state.agent.automation?'REPLAY RUNNING':'PAUSED');
-  for(const button of document.querySelectorAll('[data-paper="toggle"]')) {button.textContent=state.agent.automation?'Pause paper replay':'Start paper replay';button.disabled=state.kill_switch;}
+  const hosted=document.body.dataset.hosted==='true';
+  for(const button of document.querySelectorAll('[data-paper="toggle"]')) {
+    button.textContent=state.agent.automation?'Pause paper replay':'Start paper replay';button.disabled=state.kill_switch||hosted;
+    button.title=hosted?'Automatic replay needs the local app; step one bar here.':'';
+  }
   for(const button of document.querySelectorAll('[data-paper="step"]'))button.disabled=state.kill_switch;
   text('stop-status',state.kill_switch?'Emergency stop is latched. New entries and replay progression are stopped.':'No local emergency stop. Independent risk vetoes still apply.');
   const list=$('#readiness-checks');list.replaceChildren();
@@ -237,9 +241,9 @@ export function renderForecast(state) {
   text('forecast-headline',f?`${f.symbol}: ${f.headline}${f.data_source?.kind==='synthetic'?' · synthetic data (demonstration only)':''}`:'Ready. Run a forecast for the active dataset.');
   table('forecast-steps','Percentiles across sampled paths',[
     {label:'Ahead',value:r=>`${r.bars_ahead}h`},{label:'Bar (UTC)',value:r=>date(r.time,true)},
-    {label:'P10',value:r=>number(r.p10,state.market.spec.digits),className:'mono num'},{label:'Median',value:r=>number(r.median,state.market.spec.digits),className:'mono num'},
-    {label:'P90',value:r=>number(r.p90,state.market.spec.digits),className:'mono num'},{label:'Paths above last',value:r=>`${Math.round(r.prob_above_last_close*100)}%`,className:'mono num'},
-    {label:'Median move',value:r=>r.median_move_atr==null?'—':`${r.median_move_atr>0?'+':''}${number(r.median_move_atr,2)} ATR`,className:'mono num'}],f&&!stale?f.steps:[],'No forecast for the active dataset yet.');
+    {label:'P10',value:r=>number(r.p10,state.market.spec.digits),className:'num'},{label:'Median',value:r=>number(r.median,state.market.spec.digits),className:'num'},
+    {label:'P90',value:r=>number(r.p90,state.market.spec.digits),className:'num'},{label:'Paths above last',value:r=>`${Math.round(r.prob_above_last_close*100)}%`,className:'num'},
+    {label:'Median move',value:r=>r.median_move_atr==null?'—':`${r.median_move_atr>0?'+':''}${number(r.median_move_atr,2)} ATR`,className:'num'}],f&&!stale?f.steps:[],'No forecast for the active dataset yet.');
   definitions('forecast-eval',e?[['Skill check',e.verdict],['Skill vs no-change',e.skill_vs_naive==null?'—':number(e.skill_vs_naive,2)],['Direction hit rate',e.direction_hit_rate==null?'—':`${Math.round(e.direction_hit_rate*100)}%`],['80% band coverage',`${Math.round(e.band_coverage_80*100)}% (ideal ≈ 80%)`],['Cut points',`${e.cuts} × ${e.horizon}h on ${e.symbol}`]]:[['Skill check','Not run. A forecast that does not beat “no change” is noise.']]);
   text('forecast-warning',f?.warning||'Kronos output is a sampled model forecast, not a signal.');
 }
@@ -252,30 +256,37 @@ export function renderAgentResponse(response,message) {
 
 export function renderState(state,range,follow,previousSymbol) {
   configureForms(state,previousSymbol);renderForecast(state);
-  text('local-status',document.body.dataset.hosted==='true'?'Hosted server online':'Local server online');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
+  text('local-status',document.body.dataset.hosted==='true'?'Hosted server':'Local server');$('#local-status').prepend(node('i','','status-dot'));$('#local-status').classList.remove('offline');
   text('terminal-status',state.bridge.connected?`${state.bridge.account.platform} · ${state.bridge.spec?.symbol} observed`:'Terminal disconnected');
-  text('instrument-badge',`Research: ${state.market.symbol}`);$('#instrument-badge').className=`instrument-badge ${instrumentOption(state,state.market.symbol)?.kind==='metal'?'gold':''}`;
+  const option=instrumentOption(state,state.market.symbol);
+  text('instrument-badge',state.market.symbol);$('#instrument-badge').className=`instrument-badge ${option?.kind==='metal'?'gold':''}`;
+  text('instrument-name',option?.name||'');
   text('source-badge',state.market.source.kind==='synthetic'?'Synthetic':state.market.source.kind==='csv'?'Operator CSV':'Terminal history');
-  text('dataset-date',`Dataset ends ${date(state.market.candles.at(-1).time)}`);
+  $('#source-badge').dataset.kind=state.market.source.kind;$('#source-badge').title=state.market.source.label;
+  text('dataset-date',`H1 · ${state.market.candles.length} bars · ends ${date(state.market.candles.at(-1).time)}`);
   text('last-sync',`State refreshed ${new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date())} UTC`);
   $('#emergency-stop').disabled=false;
   $('#emergency-stop').classList.toggle('latched',state.kill_switch);
   const llm=state.agent.ollama;
   text('ollama-status',llm.configured?`${llm.backend==='openai-compatible'?`Local endpoint ${llm.endpoint} (model ${llm.model})`:`Ollama model ${llm.model}`} is configured. Ask for an “AI summary” or a “bull and bear committee” to get bounded, read-only prose.`:(llm.problem||'Not configured. Deterministic tools work without a model or paid API. Free options: FreeLLMAPI or Ollama on this computer.'));
-  renderOverview(state,range,follow);renderLab(state);renderNews(state);renderRisk(state);renderBridge(state);
+  renderOverview(state);renderLab(state);renderNews(state);renderRisk(state);renderBridge(state);renderWatchlist(state);
 }
 
 // ---- Instrument scanner ------------------------------------------------------
-const kindLabel={synthetic:'SYNTHETIC',csv:'CSV',terminal:'TERMINAL'};
 function setupText(row) {
   if(!row.setups.length)return node('span','—','muted');
   const wrap=node('span','','setup-list');
-  for(const setup of row.setups) wrap.append(tag(`${setup.strategy} ${setup.side}`.toUpperCase(),setup.risk.accepted?'teal':''));
+  for(const setup of row.setups){
+    const item=node('span',`${human(setup.strategy)} `,setup.risk.accepted?'accepted':'');
+    item.append(node('span',setup.side,setup.side==='buy'?'positive':'negative'));wrap.append(item);
+  }
   return wrap;
 }
+const kindText={synthetic:'Synthetic',csv:'CSV',terminal:'Terminal'};
+const provenance=kind=>node('abbr',kind==='synthetic'?'SYN':kind==='csv'?'CSV':kind==='terminal'?'TRM':'—',`prov prov-${kind||'none'}`);
 function riskCell(row) {
   if(row.min_lot_stop_risk_usd==null)return '—';
-  return node('span',`${money(row.min_lot_stop_risk_usd)} / ${money(row.risk_budget_usd)}`,`mono ${row.min_lot_affordable?'positive':'negative'}`);
+  return node('span',`${money(row.min_lot_stop_risk_usd)} / ${money(row.risk_budget_usd)}`,row.min_lot_affordable?'positive':'negative');
 }
 function backtestCell(row) {
   const entries=Object.entries(row.backtests||{});
@@ -288,25 +299,91 @@ export function renderScanner(state,scan) {
   const equity=$('#scan-equity');if(equity&&!equity.value)equity.value=Math.round(state.account.equity);
   if(!scan){table('scan-board','Market board',[],[],'Run a scan to see every instrument in the library on one board.');table('scan-candidates','Candidates',[],[],'No scan yet.');return;}
   text('scan-generated',`Scanned ${date(scan.generated_at,true)} · ${money(scan.equity)} equity · ${number(scan.risk_per_trade_pct,2)}% risk`);
-  text('scan-candidate-count',`${scan.candidates.length} OF ${scan.setup_count} SETUPS`);
-  $('#scan-candidate-count').className=`tag ${scan.candidates.length?'teal':''}`;
+  text('scan-candidate-count',`${scan.candidates.length} of ${scan.setup_count} setups`);
   const cheapest=scan.cheapest_min_lot;
   text('scan-summary',`${scan.scanned} instruments scanned${scan.synthetic_count?` · ${scan.synthetic_count} synthetic (mechanics only, not market signals)`:''} · ${scan.setup_count} closed-bar setups · ${scan.min_lot_affordable.length} instruments where a minimum-lot 2×ATR stop fits the budget${cheapest?` · cheapest: ${cheapest.symbol} at ${money(cheapest.risk_usd)}`:''}.`);
   text('scan-warning',`${scan.ordering} ${scan.warning}`);
   table('scan-candidates','Setups that fit the risk budget',[
     {label:'Instrument',value:c=>node('strong',c.symbol)},{label:'Strategy',value:c=>human(c.strategy)},
-    {label:'Side',value:c=>tag(c.side.toUpperCase(),c.side==='buy'?'teal':'red')},{label:'Lots',value:c=>number(c.volume,2),className:'mono'},
-    {label:'Stop risk',value:c=>money(c.risk_cash),className:'mono'},{label:'Data',value:c=>tag(kindLabel[c.source_kind]||c.source_kind,c.source_kind==='synthetic'?'amber':'')},
+    {label:'Side',value:c=>node('span',c.side,c.side==='buy'?'positive':'negative')},{label:'Lots',value:c=>number(c.volume,2),className:'num'},
+    {label:'Stop risk',value:c=>money(c.risk_cash),className:'num'},{label:'Data',value:c=>node('span',kindText[c.source_kind]||c.source_kind,c.source_kind==='synthetic'?'amber-text':'')},
     {label:'Holdout return',value:c=>c.out_of_sample_return_pct==null?'—':`${number(c.out_of_sample_return_pct,2)}%`,className:'mono'},
     {label:'Demo route',value:c=>c.demo_execution?'EURUSD/XAUUSD bridge':'Research only'}],
     scan.candidates,`No setup fits ${money(scan.equity*scan.risk_per_trade_pct/100)} of stop risk at this equity. Minimum lots are never rounded up.`);
   table('scan-board','Every scanned instrument',[
     {label:'Instrument',value:r=>{const cell=node('span','','board-symbol');cell.append(node('strong',r.symbol),node('small',r.name));return cell;}},
-    {label:'Data',value:r=>{const cell=node('span','','board-data');cell.append(tag(kindLabel[r.source_kind]||r.source_kind,r.source_kind==='synthetic'?'amber':''),node('small',`${r.bars} bars · ends ${date(r.last_time,true)}`));return cell;}},
-    {label:'Last',value:r=>number(r.close,instrumentOption(state,r.symbol)?.reference_spec.digits??5),className:'mono num'},
-    {label:'ATR %',value:r=>r.atr_pct==null?'—':number(r.atr_pct,3),className:'mono num'},
+    {label:'Data',value:r=>{const cell=node('span','','board-data');cell.append(node('span',kindText[r.source_kind]||r.source_kind,r.source_kind==='synthetic'?'amber-text small':'small'),node('small',`${r.bars} bars · ends ${date(r.last_time,true)}`));return cell;}},
+    {label:'Last',value:r=>number(r.close,instrumentOption(state,r.symbol)?.reference_spec.digits??5),className:'num'},
+    {label:'ATR %',value:r=>r.atr_pct==null?'—':number(r.atr_pct,3),className:'num'},
     {label:'Regime',value:r=>human(r.regime)},{label:'Setups',value:setupText},
     {label:'Min-lot risk / budget',value:riskCell},{label:'Holdout T · B · R',value:backtestCell},
     {label:'',value:r=>{const button=node('button','Open in lab','text-button');button.type='button';button.dataset.activate=r.symbol;button.setAttribute('aria-label',`Open ${r.symbol} in the strategy lab`);return button;}}],
     scan.results,'The library is empty.');
+}
+
+// ---- Watchlist ------------------------------------------------------------------
+// Every registry instrument, grouped. Provenance sits beside every price so a
+// synthetic sample never reads as a live quote. Rows are buttons with a roving
+// tabindex: arrow keys move focus only; Enter/click opens (app.js confirms resets).
+const groupNames={major:'Majors',cross:'Crosses',metal:'Metals'};
+function spark(values) {
+  const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');
+  svg.setAttribute('viewBox','0 0 60 16');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','wl-spark');svg.setAttribute('aria-hidden','true');
+  if(values.length>1){
+    const min=Math.min(...values),max=Math.max(...values),span=max-min||1;
+    const line=document.createElementNS(NS,'polyline');
+    line.setAttribute('points',values.map((v,i)=>`${(i/(values.length-1)*60).toFixed(1)},${(15-(v-min)/span*14).toFixed(1)}`).join(' '));
+    line.setAttribute('fill','none');line.setAttribute('stroke','#676e78');line.setAttribute('stroke-width','1');line.setAttribute('vector-effect','non-scaling-stroke');
+    svg.append(line);
+  }
+  return svg;
+}
+export function renderWatchlist(state) {
+  const host=$('#watchlist'),rows=state.watchlist||[],active=state.market.symbol,focused=document.activeElement?.dataset?.symbol;
+  const withData=rows.filter(r=>r.kind).length;
+  text('watchlist-count',`${withData}/${rows.length} with data`);
+  $('#watchlist-load').hidden=withData===rows.length;
+  const fragment=document.createDocumentFragment();
+  for(const group of ['major','cross','metal']) {
+    const items=rows.filter(r=>r.group===group);if(!items.length)continue;
+    fragment.append(node('div',groupNames[group],'wl-group-label'));
+    const list=node('ul','','wl-group');list.setAttribute('aria-label',groupNames[group]);
+    for(const r of items) {
+      const li=node('li'),button=node('button','','wl-row');
+      button.type='button';button.dataset.symbol=r.symbol;button.tabIndex=r.symbol===(focused||active)?0:-1;
+      if(r.symbol===active)button.setAttribute('aria-current','true');
+      const digits=r.digits??5,change=r.change_pct;
+      if(r.kind){
+        button.append(node('span',r.symbol,'wl-sym'),provenance(r.kind),spark(r.spark),node('span',number(r.last,digits),'wl-last'),
+          node('span',change==null?'—':`${change>=0?'+':''}${number(change,2)}%`,`wl-chg ${change<0?'negative':change>0?'positive':'muted'}`));
+        button.setAttribute('aria-label',`${r.symbol}, ${kindText[r.kind]||r.kind} data, last ${number(r.last,digits)}, ${change==null?'no change':`${change>=0?'up':'down'} ${number(Math.abs(change),2)}%`}${r.symbol===active?', open':''}`);
+      } else {
+        button.dataset.empty='true';
+        button.append(node('span',r.symbol,'wl-sym'),provenance(null),node('span'),node('span','no data','wl-last'),node('span'));
+        button.setAttribute('aria-label',`${r.symbol}, no data loaded`);
+      }
+      li.append(button);list.append(li);
+    }
+    fragment.append(list);
+  }
+  host.replaceChildren(fragment);
+  if(focused)host.querySelector(`[data-symbol="${focused}"]`)?.focus({preventScroll:true});
+}
+
+// ---- Position size --------------------------------------------------------------
+export function renderSize(result,error) {
+  const target=$('#size-result');
+  if(error){target.replaceChildren(node('p',error,'negative'));return;}
+  if(!result){target.replaceChildren();return;}
+  const verdict=result.accepted?node('p',`${number(result.volume,2)} lots`,'size-verdict ok'):node('p','No trade','size-verdict blocked');
+  const rows=[['Risk budget',`${money(result.risk_budget)} (${number(result.risk_pct,2)}%)`],
+    ['Stop',`${number(result.stop_atr,2)} × ATR = ${number(result.stop_distance,result.close<20?5:2)}`],
+    ['Risk per 1.00 lot',money(result.per_lot_risk)],[`Minimum lot (${number(result.volume_min,2)})`,money(result.min_lot_risk)],
+    ['Equity for minimum lot',money(result.equity_for_min_lot)]];
+  if(result.accepted)rows.splice(1,0,['Stop risk at this size',money(result.risk_cash)]);
+  const dl=node('dl','','definition-list small');
+  for(const [k,v] of rows){const row=node('div');row.append(node('dt',k),node('dd',v));dl.append(row);}
+  const why=result.accepted?`${result.side==='buy'?'Buy':'Sell'} ${result.symbol}: largest size within the budget, floored to ${number(result.volume_step,2)}.`
+    :(result.reasons[0]||'Not within the risk budget.');
+  target.replaceChildren(verdict,node('p',why),dl,node('p',`${result.source_kind==='synthetic'?'Synthetic prices. ':''}${result.note}`));
 }

@@ -246,8 +246,63 @@ let browser;
     assert.match(await page.locator('#scan-summary').textContent(),/30 instruments scanned · 30 synthetic/);
     assert.match(await page.locator('#scan-warning').textContent(),/not a forecast/);
     await page.getByRole('button',{name:'Open USDJPY in the strategy lab',exact:true}).click();
+    // No paper progress or backtest exists here, so it opens without asking (the watchlist check covers the confirmation).
     await page.waitForFunction(()=>location.hash==='#lab'&&document.querySelector('#instrument-badge').textContent.includes('USDJPY'));
     await page.getByLabel('Spread (pips)',{exact:true}).waitFor();
+  });
+  await check('Watchlist lists every instrument with provenance and opens one only on purpose', async () => {
+    await nav('Overview');
+    assert.equal(await page.locator('#watchlist .wl-row').count(),30);
+    assert.equal(await page.locator('#watchlist .wl-row .prov-synthetic').count(),30);
+    await page.getByRole('button',{name:'Step one bar',exact:true}).click();
+    await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).paper.equity_curve.length > 0);
+    await page.locator('#watchlist .wl-row[aria-current="true"]').focus();
+    await page.keyboard.press('ArrowDown');
+    const next=await page.evaluate(()=>document.activeElement.dataset.symbol);
+    assert.equal(next,'EURGBP');
+    assert.equal((await state()).market.symbol,'USDJPY','arrow keys move focus only');
+    await page.keyboard.press('Enter');
+    await page.locator('#confirm-dialog[open]').waitFor();
+    assert.match(await page.locator('#confirm-body').textContent(),/resets the paper replay/);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal((await state()).market.symbol,'USDJPY','cancel keeps the open instrument');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button',{name:'Open EURGBP',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#instrument-badge').textContent==='EURGBP');
+    assert.equal((await state()).market.symbol,'EURGBP');
+  });
+  await check('Position size says no trade at $50 and floors a size at $25,000, writing nothing', async () => {
+    await nav('Overview');
+    const audit=(await state()).audit.length;
+    await page.getByLabel('Equity (USD)',{exact:true}).fill('50');
+    await page.locator('#size-result .size-verdict').filter({hasText:'No trade'}).waitFor();
+    assert.match(await page.locator('#size-result').textContent(),/below the broker minimum/);
+    await page.getByLabel('Equity (USD)',{exact:true}).fill('25000');
+    await page.locator('#size-result .size-verdict').filter({hasText:/^\d+\.\d{2} lots$/}).waitFor();
+    assert.equal((await state()).audit.length,audit,'sizing is read-only');
+  });
+  await check('Chart crosshair, OHLC readout and indicator toggles work from the keyboard', async () => {
+    await nav('Overview');
+    const before=await page.locator('#chart-legend').textContent();
+    await page.locator('#price-chart').focus();
+    await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
+    assert.notEqual(await page.locator('#chart-legend').textContent(),before);
+    assert.match(await page.locator('#chart-legend').textContent(),/O .*H .*L .*C /);
+    await page.getByRole('button',{name:'RSI',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'RSI',exact:true}).getAttribute('aria-pressed'),'false');
+    await page.waitForFunction(()=>!document.querySelector('#chart-legend').textContent.includes('RSI'));  // redraw runs on the next frame
+    assert.equal(await page.locator('#price-chart svg').count(),1);
+    await page.getByRole('button',{name:'RSI',exact:true}).click();
+  });
+  await check('Command palette and number keys move between views', async () => {
+    await page.locator('body').click({position:{x:5,y:300}});
+    await page.keyboard.press('Control+k');
+    await page.locator('#palette[open]').waitFor();
+    await page.keyboard.type('scanner');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>location.hash==='#scanner'&&!document.querySelector('#palette').open);
+    await page.keyboard.press('1');
+    await page.waitForFunction(()=>location.hash==='#overview');
   });
   await check('Kronos panel shows install guidance or a ready model, never a dead control', async () => {
     await nav('Overview');

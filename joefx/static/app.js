@@ -1,9 +1,10 @@
 import {$,node,text,number,money,feedback} from './ui.js';
-import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
+import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,renderSize,instrumentOption} from './views.js';
 import {priceChart,equityChart,forecastChart} from './charts.js';
 
 let state=null,csrf='',hosted=false,range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
-const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
+const indicators={ema20:true,ema50:true,rsi:true};
+const views={overview:'Market overview',lab:'Strategy lab',scanner:'Instrument scanner',news:'News & events',agent:'Agent',risk:'Risk & ledger',integrations:'MetaTrader integrations'};
 
 async function bootstrap() {
   const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
@@ -40,7 +41,7 @@ async function refresh() {
   const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
   renderState(state,range,follow,previous);renderScanner(state,lastScan);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
-  redrawCharts();
+  redrawCharts();scheduleSize();
 }
 async function perform(button,task,message,{priority=false}={}) {
   if(actionBusy&&!priority){feedback('Another local action is still running. Wait for its result before starting a new experiment.','error');return;}
@@ -58,7 +59,7 @@ async function perform(button,task,message,{priority=false}={}) {
   }
 }
 function redrawCharts() {
-  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview'){priceChart(state,range,follow);forecastChart(state);}if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
+  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview'){priceChart(state,range,follow,indicators);forecastChart(state);}if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
 }
 function showView(key,focus=true) {
   if(!(key in views))key='overview';
@@ -66,10 +67,10 @@ function showView(key,focus=true) {
   activeView=key;
   for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
   for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
-  text('page-title',views[key][0]);text('page-description',views[key][1]);text('breadcrumb',key==='overview'?'Overview':views[key][0]);
-  document.title=`${views[key][0]} · JoeFX`;
+  text('page-title',views[key]);
+  document.title=`${views[key]} · JoeFX`;
   if(focus)$('#page-title').focus({preventScroll:true});
-  redrawCharts();
+  redrawCharts();if(key==='overview')scheduleSize();
 }
 for(const button of document.querySelectorAll('[data-view],[data-open-view]'))button.addEventListener('click',()=>{const key=button.dataset.view||button.dataset.openView;location.hash=key;showView(key);});
 window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
@@ -78,6 +79,9 @@ for(const button of document.querySelectorAll('[data-range]'))button.addEventLis
   range=Number(button.dataset.range);for(const item of document.querySelectorAll('[data-range]'))item.setAttribute('aria-pressed',String(item===button));redrawCharts();
 });
 $('#follow-replay').addEventListener('click',()=>{follow=!follow;$('#follow-replay').setAttribute('aria-pressed',String(follow));redrawCharts();});
+for(const button of document.querySelectorAll('[data-indicator]'))button.addEventListener('click',()=>{
+  const key=button.dataset.indicator;indicators[key]=!indicators[key];button.setAttribute('aria-pressed',String(indicators[key]));redrawCharts();
+});
 const observer=new ResizeObserver(redrawCharts);observer.observe($('#price-chart'));observer.observe($('#equity-chart'));
 
 function form(id,handler) {const element=document.getElementById(id);element.addEventListener('submit',event=>{event.preventDefault();if(element.reportValidity())handler(element,event.submitter||element.querySelector('[type="submit"]'));});}
@@ -134,8 +138,7 @@ $('#scan-load-samples').addEventListener('click',()=>perform($('#scan-load-sampl
   result=>`${result.added} synthetic samples stored in the scanner library${result.kept_real.length?`; kept your real data for ${result.kept_real.join(', ')}`:''}. The active lab dataset is unchanged.`));
 $('#scan-board').addEventListener('click',event=>{
   const button=event.target.closest('[data-activate]');if(!button)return;
-  perform(button,async()=>{const result=await api('/api/market/activate',{symbol:button.dataset.activate});location.hash='lab';showView('lab');return result;},
-    result=>`${result.symbol} (${result.source}) is now the lab dataset. Paper experiment reset; demo execution disarmed.`);
+  openInstrument(button.dataset.activate,button,'lab');
 });
 for(const button of document.querySelectorAll('[data-prompt]'))button.addEventListener('click',()=>{$('#agent-message').value=button.dataset.prompt;$('#agent-message').focus();});
 form('agent-form',(element,button)=>perform(button,async()=>{
@@ -272,8 +275,8 @@ function startStream() {
 // automation there, so say so up front and poll gently instead of streaming.
 const HOSTED_POLL_MS=15000;
 function showHosted() {
-  $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo · temporary state');
-  text('footer-scope','Hosted research demo · paper replay only · no terminal, no demo arming, no live-account orders');
+  $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo');
+  text('footer-scope','Hosted demo · paper only · no terminal, no arming, no live orders');
   setLive(false,'Polling');
 }
 async function connect() {
@@ -290,3 +293,110 @@ setInterval(()=>{
   refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});
 },4000);
 connect();
+
+
+// ---- Opening an instrument ------------------------------------------------------
+// Activating a dataset restarts the paper experiment, clears the backtest, stops
+// automation and disarms the demo route. Say so before discarding progress.
+function progressSummary() {
+  if(!state)return [];
+  const p=state.paper,lost=[];
+  if(p.equity_curve.length||p.trades.length||p.positions.length)lost.push(`the paper replay (${p.cursor}/${state.market.candles.length}, ${p.trades.length} closed, ${p.positions.length} open)`);
+  if(state.backtest)lost.push('the current backtest');
+  if(state.agent.automation)lost.push('running automation');
+  if(state.bridge.armed)lost.push('the armed demo route');
+  return lost;
+}
+function confirmDialog(title,body,ok) {
+  const dialog=$('#confirm-dialog');text('confirm-title',title);text('confirm-body',body);text('confirm-ok',ok);
+  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='ok'),{once:true});dialog.showModal();$('#confirm-ok').focus();});
+}
+async function openInstrument(symbol,button,view=null) {
+  if(!state)return;
+  const row=(state.watchlist||[]).find(r=>r.symbol===symbol);
+  if(row&&!row.kind){feedback(`No ${symbol} data yet. Load samples for missing instruments or import a CSV in Strategy lab.`,'error');return;}
+  if(symbol===state.market.symbol){if(view){location.hash=view;showView(view);}return;}
+  const lost=progressSummary();
+  if(lost.length&&!await confirmDialog(`Open ${symbol}?`,`Opening ${symbol} resets ${lost.join(', ')}. The demo route is disarmed either way.`,`Open ${symbol}`))return;
+  await perform(button,async()=>{const result=await api('/api/market/activate',{symbol});if(view){location.hash=view;showView(view);}return result;},
+    result=>`${result.symbol} (${result.source}) opened. Paper experiment reset; demo execution disarmed.`);
+}
+
+// ---- Watchlist ------------------------------------------------------------------
+const watchlist=$('#watchlist');
+watchlist.addEventListener('click',event=>{const row=event.target.closest('.wl-row');if(row)openInstrument(row.dataset.symbol,row);});
+watchlist.addEventListener('keydown',event=>{
+  const rows=[...watchlist.querySelectorAll('.wl-row')],current=rows.indexOf(document.activeElement);if(current<0)return;
+  const next={ArrowDown:current+1,ArrowUp:current-1,Home:0,End:rows.length-1}[event.key];
+  if(next===undefined)return;
+  event.preventDefault();const target=rows[Math.max(0,Math.min(rows.length-1,next))];
+  for(const row of rows)row.tabIndex=row===target?0:-1;target.focus();
+});
+$('#watchlist-load').addEventListener('click',()=>perform($('#watchlist-load'),()=>api('/api/market/sample-all',{}),
+  result=>`${result.added} labelled synthetic samples added${result.kept_real.length?`; your data kept for ${result.kept_real.join(', ')}`:''}. The open instrument is unchanged.`));
+$('#watchlist-toggle').addEventListener('click',()=>{
+  const panel=$('#watchlist-panel'),open=panel.dataset.open!=='true';panel.dataset.open=String(open);$('#watchlist-toggle').setAttribute('aria-expanded',String(open));
+  if(open)panel.querySelector('.wl-row[tabindex="0"]')?.focus();
+});
+
+// ---- Position size (read-only; computed on the server) ----------------------------
+let sizeKey='',sizeTimer=null,sizeEquityEdited=false;
+function scheduleSize(force=false) {
+  if(!state||activeView!=='overview')return;
+  const equity=$('#size-equity');
+  if(!sizeEquityEdited)equity.value=String(Math.round(state.account.equity*100)/100);
+  const key=[state.market.symbol,state.market.candles.length,state.policy.risk_per_trade_pct,state.policy.max_total_risk_pct,equity.value,$('#size-atr').value,$('#size-side').value].join('|');
+  if(!force&&key===sizeKey)return;
+  clearTimeout(sizeTimer);
+  sizeTimer=setTimeout(async()=>{
+    if(!$('#size-form').checkValidity()){renderSize(null,'Enter a positive equity and a stop between 0.25 and 10 × ATR.');return;}
+    sizeKey=key;
+    const query=new URLSearchParams({equity:equity.value,stop_atr:$('#size-atr').value,side:$('#size-side').value});
+    try{renderSize(await api(`/api/size?${query}`));}
+    catch(error){sizeKey='';renderSize(null,error.message);}
+  },250);
+}
+$('#size-equity').addEventListener('input',()=>{sizeEquityEdited=true;scheduleSize();});
+for(const id of ['size-atr','size-side'])document.getElementById(id).addEventListener('input',()=>scheduleSize());
+$('#size-form').addEventListener('submit',event=>{event.preventDefault();scheduleSize(true);});
+
+// ---- Command palette and shortcuts ---------------------------------------------------
+const palette=$('#palette'),paletteInput=$('#palette-input'),paletteList=$('#palette-list');
+let paletteItems=[],paletteIndex=0;
+function commands() {
+  const items=Object.entries(views).map(([key,name],i)=>({label:name,kind:`view · ${i+1}`,run:()=>{location.hash=key;showView(key);}}));
+  for(const row of state?.watchlist||[])items.push({label:`Open ${row.symbol}`,kind:row.kind?`${row.name}${row.symbol===state.market.symbol?' · open':''}`:'no data',run:()=>openInstrument(row.symbol,null)});
+  items.push({label:'Step one bar',kind:'paper replay',run:()=>document.querySelector('[data-paper="step"]').click()},
+    {label:'Scan library',kind:'scanner',run:()=>{location.hash='scanner';showView('scanner');$('#scan-form').requestSubmit();}},
+    {label:'Refresh news',kind:'news',run:()=>{location.hash='news';showView('news');$('#refresh-news').click();}},
+    {label:'Emergency stop',kind:'safety',run:()=>$('#emergency-stop').click()});
+  return items;
+}
+function renderPalette() {
+  const query=paletteInput.value.trim().toLowerCase();
+  paletteItems=commands().filter(item=>!query||`${item.label} ${item.kind}`.toLowerCase().includes(query)).slice(0,40);
+  paletteIndex=Math.min(paletteIndex,Math.max(0,paletteItems.length-1));
+  paletteList.replaceChildren(...paletteItems.map((item,i)=>{
+    const li=node('li');li.id=`palette-option-${i}`;li.setAttribute('role','option');li.setAttribute('aria-selected',String(i===paletteIndex));
+    li.append(node('span',item.label),node('span',item.kind,'kind'));li.addEventListener('click',()=>runPalette(i));return li;
+  }));
+  if(!paletteItems.length)paletteList.append(node('li','No matches','muted'));
+  paletteInput.setAttribute('aria-activedescendant',paletteItems.length?`palette-option-${paletteIndex}`:'');
+  paletteList.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+}
+function openPalette() {if(palette.open||!state)return;paletteInput.value='';paletteIndex=0;renderPalette();palette.showModal();paletteInput.focus();}
+function runPalette(i) {const item=paletteItems[i];if(!item)return;palette.close();item.run();}
+paletteInput.addEventListener('input',()=>{paletteIndex=0;renderPalette();});
+paletteInput.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();paletteIndex=(paletteIndex+(event.key==='ArrowDown'?1:-1)+paletteItems.length)%Math.max(1,paletteItems.length);renderPalette();}
+  else if(event.key==='Enter'){event.preventDefault();runPalette(paletteIndex);}
+});
+palette.addEventListener('click',event=>{if(event.target===palette)palette.close();});
+$('#palette-open').addEventListener('click',openPalette);
+document.addEventListener('keydown',event=>{
+  const typing=event.target.closest?.('input,textarea,select,[contenteditable="true"]');
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openPalette();return;}
+  if(typing||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]'))return;
+  if(event.key==='/'){event.preventDefault();openPalette();}
+  else if(/^[1-7]$/.test(event.key)){const key=Object.keys(views)[Number(event.key)-1];location.hash=key;showView(key);}
+});
