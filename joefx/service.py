@@ -15,7 +15,7 @@ from .core import Account, Candle, Quote, RiskPolicy, SymbolSpec, analyze_candle
 from .news import LICENSED, PROVIDERS, analyze_headline, refresh_feeds
 from .models import NewsRequest
 from .storage import Store
-from .scanner import scan_datasets
+from .scanner import scan_datasets, size_position
 from .events import EventHub
 from . import forecast as kronos
 from . import local_llm
@@ -281,6 +281,8 @@ class Service:
         # Validated bars + indicator analysis for the active dataset, reused across
         # requests so 20,000-bar datasets are not re-parsed on every UI refresh.
         self._market_cache={}; self._cache_lock=threading.Lock()
+        # Watchlist summaries keyed by each dataset's index row, so a re-import refreshes it.
+        self._summaries={}
         self.store.on_commit=lambda revision:self.events.publish('state',{'revision':revision})
         with self.store.transaction() as state:
             if not state:
@@ -362,7 +364,50 @@ class Service:
         result['forecast']=result.get('forecast'); result['forecast_eval']=result.get('forecast_eval')
         result['forecast_status']=kronos.availability()
         result['library']=self.store.dataset_index()
+        result['watchlist']=self.watchlist(result['library'])
         return result
+
+    def watchlist(self,library=None):
+        """Every registry instrument with last close, change and a 48-bar sparkline.
+
+        Provenance travels with the price ('kind'); instruments without data say so
+        (kind None, no price) instead of showing a made-up quote.
+        """
+        rows={row['symbol']:row for row in (library if library is not None else self.store.dataset_index())}
+        keys={symbol:tuple(row.values()) for symbol,row in rows.items()}
+        with self._cache_lock:
+            stale={s for s,key in keys.items() if self._summaries.get(s,(None,))[0]!=key}
+        fresh={}
+        for dataset in self.store.load_datasets(stale) if stale else []:
+            closes=[c['close'] for c in dataset['candles']]
+            last,prev=closes[-1],(closes[-2] if len(closes)>1 else None)
+            fresh[dataset['symbol']]=(keys[dataset['symbol']],{'last':last,'prev':prev,
+                'change_pct':(last/prev-1)*100 if prev else None,'spark':closes[-48:],'digits':dataset['spec']['digits']})
+        with self._cache_lock:
+            self._summaries.update(fresh)
+            summaries={s:self._summaries[s][1] for s in rows if s in self._summaries}
+        empty={'last':None,'prev':None,'change_pct':None,'spark':[],'digits':None}
+        return [{'symbol':symbol,'name':meta['name'],'group':meta['group'],'demo_execution':execution_symbol(symbol) is not None,
+                 'kind':rows[symbol]['kind'] if symbol in rows else None,'bars':rows[symbol]['bars'] if symbol in rows else 0,
+                 'last_time':rows[symbol]['last_time'] if symbol in rows else None,**summaries.get(symbol,empty)}
+                for symbol,meta in INSTRUMENTS.items()]
+
+    def size(self,symbol=None,equity=None,stop_atr=2.0,side='buy'):
+        """Read-only position size; see scanner.size_position. Writes nothing."""
+        state=self.store.read()
+        policy=RiskPolicy.model_validate(state['policy'])
+        symbol=symbol or state['market']['symbol']
+        if symbol==state['market']['symbol']:
+            dataset=state['market']
+        else:
+            found=self.store.load_datasets({symbol})
+            if not found:
+                raise Conflict(f'No {symbol} dataset in the library; load a sample or import data first')
+            dataset=found[0]
+        equity=equity if equity is not None else state['paper']['equity']
+        if not (isinstance(equity,(int,float)) and math.isfinite(equity) and equity>0):
+            raise Conflict('Paper equity is not positive; enter an equity to size against')
+        return size_position(dataset,equity=float(equity),policy=policy,stop_atr=float(stop_atr),side=side)
 
     def backtest(self,request):
         # The simulation runs on a committed snapshot without the write lock.

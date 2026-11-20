@@ -110,3 +110,10 @@ def test_vercel_entrypoint_builds_the_hosted_app(tmp_path, monkeypatch):
     module = importlib.import_module('main')
     assert module.app.state.hosted is True
     assert module.app.state.service.store.directory == tmp_path
+    watchlist = module.app.state.service.state()['watchlist']
+    assert {row['kind'] for row in watchlist} == {'synthetic'}  # every instrument has a labelled sample
+
+
+def test_hosted_size_tool_is_research_and_allowed(hosted):
+    result = hosted.post('/api/size', json={'equity': 50}).json()
+    assert result['accepted'] is False and 'no order' in result['note']

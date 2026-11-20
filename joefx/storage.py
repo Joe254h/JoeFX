@@ -70,10 +70,15 @@ class Store:
     def load_datasets(self, symbols=None):
         db = sqlite3.connect(self.path, timeout=10)
         try:
-            rows = db.execute('SELECT symbol,payload FROM datasets ORDER BY symbol').fetchall()
+            if symbols is None:
+                rows = db.execute('SELECT payload FROM datasets ORDER BY symbol').fetchall()
+            else:
+                wanted = sorted(symbols)
+                rows = db.execute(f'SELECT payload FROM datasets WHERE symbol IN ({",".join("?" * len(wanted))}) ORDER BY symbol',
+                                  wanted).fetchall() if wanted else []
         finally:
             db.close()
-        return [json.loads(payload) for symbol, payload in rows if symbols is None or symbol in symbols]
+        return [json.loads(payload) for (payload,) in rows]
 
     def read(self):
         """Committed state without the write lock.

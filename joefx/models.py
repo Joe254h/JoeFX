@@ -64,6 +64,13 @@ class ScanRequest(FiniteModel):
     symbols: list[ResearchSymbol] | None = Field(default=None, max_length=40)
 
 
+class SizeRequest(FiniteModel):
+    symbol: ResearchSymbol | None = None
+    equity: float | None = Field(default=None, gt=0, le=100_000_000)
+    stop_atr: float = Field(default=2, ge=.25, le=10)
+    side: Literal['buy', 'sell'] = 'buy'
+
+
 class DatasetRequest(FiniteModel):
     symbol: ResearchSymbol
 

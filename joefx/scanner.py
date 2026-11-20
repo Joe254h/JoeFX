@@ -29,17 +29,58 @@ def _account(equity: float) -> Account:
                    balance=equity, equity=equity, free_margin=equity, is_demo=True)
 
 
+def _sizing_spec(spec: SymbolSpec, close: float, stop: float, reference_close: float) -> SymbolSpec:
+    """USD-base pairs: tick value depends on price, so size at the less favourable of close and stop."""
+    if pnl_conversion(spec.symbol) == 'inverse':
+        return spec.model_copy(update={'tick_value': usd_per_price_unit(spec, min(close, stop), reference_close) * spec.tick_size})
+    return spec
+
+
 def _sized(spec: SymbolSpec, close: float, reference_close: float, signal: dict, costs: dict,
            equity: float, policy: RiskPolicy, at: datetime) -> dict:
     """Size a hypothetical next-open entry with the same vetoes as paper replay."""
     quote = Quote(bid=close, ask=close + costs['spread_price'], time=at)
-    sizing = spec
-    if pnl_conversion(spec.symbol) == 'inverse':
-        sizing = spec.model_copy(update={'tick_value': usd_per_price_unit(
-            spec, min(close, signal['stop_loss']), reference_close) * spec.tick_size})
+    sizing = _sizing_spec(spec, close, signal['stop_loss'], reference_close)
     risk = evaluate_risk(_account(equity), sizing, quote, signal['side'], signal['stop_loss'], policy, [],
                          equity, equity, now=at)
     return {k: risk[k] for k in ('accepted', 'volume', 'risk_cash', 'risk_budget', 'reasons')}
+
+
+def size_position(dataset: dict, *, equity: float, policy: RiskPolicy, stop_atr: float, side: str) -> dict:
+    """Read-only position size for a next-open entry with a stop of stop_atr x ATR(14).
+
+    Uses evaluate_risk exactly as paper replay and the scanner do: risk % comes
+    from the saved policy, sizes are floored to the broker step and an entry
+    whose minimum lot exceeds the budget is refused, never rounded up. Also
+    reports the equity at which one minimum lot would fit. Creates no intent.
+    """
+    symbol = dataset['symbol']
+    bars = [Candle.model_validate(c) for c in dataset['candles'][-SCAN_BARS:]]
+    spec = SymbolSpec.model_validate(dataset['spec'])
+    atr = analyze_candles(bars)['atr14']
+    if not atr:
+        raise ValueError('At least 15 candles are needed for an ATR stop')
+    close, reference_close = bars[-1].close, dataset['candles'][-1]['close']
+    spread = reference_costs(symbol)['spread_price']
+    at = bars[-1].time + timedelta(hours=1)
+    entry = close + spread if side == 'buy' else close
+    distance = stop_atr * atr
+    stop = close - distance if side == 'buy' else entry + distance
+    sizing = _sizing_spec(spec, close, stop, reference_close)
+    risk = evaluate_risk(_account(equity), sizing, Quote(bid=close, ask=close + spread, time=at), side, stop, policy, [],
+                         equity, equity, now=at)
+    # Same formula evaluate_risk sizes with: price distance in ticks x tick value.
+    per_lot = abs(entry - stop) / sizing.tick_size * sizing.tick_value
+    min_lot_risk = per_lot * spec.volume_min
+    pct = min(policy.risk_per_trade_pct, policy.max_total_risk_pct)
+    return {'symbol': symbol, 'side': side, 'equity': equity, 'risk_pct': pct, 'risk_budget': risk['risk_budget'],
+            'close': close, 'entry': entry, 'stop_loss': stop, 'stop_atr': stop_atr, 'atr14': atr,
+            'stop_distance': abs(entry - stop), 'spread': spread, 'per_lot_risk': round(per_lot, 6),
+            'volume_min': spec.volume_min, 'volume_step': spec.volume_step, 'min_lot_risk': round(min_lot_risk, 6),
+            'equity_for_min_lot': round(min_lot_risk / (pct / 100), 2),
+            'accepted': risk['accepted'], 'volume': risk['volume'], 'risk_cash': risk['risk_cash'], 'reasons': risk['reasons'],
+            'source_kind': dataset['source']['kind'], 'demo_execution': execution_symbol(symbol) is not None,
+            'note': 'Research sizing only; no order or intent is created. Costs, gaps and slippage can exceed the stop risk.'}
 
 
 def _backtest_summary(bars: list[Candle], strategy: str, symbol: str, spec: dict, equity: float, risk_pct: float):

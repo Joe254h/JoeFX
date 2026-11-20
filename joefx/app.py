@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .core import RiskPolicy
-from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, DatasetRequest, EmergencyReset, ForecastEvaluateRequest, ForecastRequest, MarketImport, MarketSample, NewsRequest, PaperReset, ScanRequest, Snapshot
+from .models import AckRequest, AgentRequest, ArmRequest, AutomationRequest, BacktestRequest, CalendarImport, DatasetRequest, EmergencyReset, ForecastEvaluateRequest, ForecastRequest, MarketImport, MarketSample, NewsRequest, PaperReset, ScanRequest, SizeRequest, Snapshot
 from .events import stream_events
 from .service import Conflict, Service
 
@@ -220,6 +220,8 @@ def create_app(data_dir=None,testing=False,hosted=False):
     def forecast_evaluate(body:ForecastEvaluateRequest):return service.forecast_evaluate(body.symbol,body.horizon,body.samples,body.cuts)
     @app.post('/api/scan')
     def scan(body:ScanRequest):return service.scan(body.equity,body.include_backtests,body.symbols)
+    @app.post('/api/size')
+    def size(body:SizeRequest):return service.size(body.symbol,body.equity,body.stop_atr,body.side)
     @app.post('/api/market/use-terminal')
     def use_terminal():return service.use_terminal()
     @app.post('/api/agent/run')
