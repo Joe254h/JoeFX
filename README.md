@@ -4,7 +4,7 @@ An original, free, local trading research workbench for **30 instruments** — a
 
 ![JoeFX overview](docs/screenshots/overview-desktop.png)
 
-**This release does not place real-account trades.** Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
+**This release does not place real-account trades.** See [real-money readiness](docs/REAL_MONEY_READINESS.md) for what would have to be true first. Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
 
 ## Start on Windows
 
