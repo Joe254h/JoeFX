@@ -103,3 +103,19 @@ def test_bridge_snapshot_streams_the_live_quote(tmp_path):
         assert c.post('/api/bridge/snapshot', json=snapshot(), headers={'X-JoeFX-Bridge-Key': key}).status_code == 200
         quote = next(data for kind, data in seen if kind == 'quote')
         assert quote['bid'] > 0 and quote['ask'] >= quote['bid'] and quote['platform'] == 'MT5'
+
+
+def test_a_failing_commit_listener_never_fails_the_write(tmp_path, caplog):
+    """A recorded write (e.g. a broker acknowledgement) must not be reported as failed
+    because the stream notification raised; the EA would halt on a write that succeeded."""
+    from joefx.storage import Store
+    store = Store(tmp_path)
+
+    def broken(revision):
+        raise RuntimeError('event loop closed')
+
+    store.on_commit = broken
+    with store.transaction() as state:
+        state['ack'] = 'recorded'
+    assert store.read()['ack'] == 'recorded' and store.revision == 1
+    assert 'write itself succeeded' in caplog.text
