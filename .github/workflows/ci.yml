@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.13']   # README minimum and the version used in development
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            constraints.txt
+            requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt -c constraints.txt
+      - run: python -m compileall -q joefx tools examples tests
+      - run: python -m pytest -q -rs
+
+  forecast:
+    name: Kronos forecast (CPU PyTorch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            constraints.txt
+            requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt -c constraints.txt
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r requirements-forecast.txt
+      # Runs the vendored Kronos architecture with random weights; no Hugging Face download.
+      - run: python -m pytest -q -rs tests/test_forecast.py
+
+  windows-launchers:
+    name: Windows launchers (setup, start, stop)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: setup.ps1, start.ps1 -Background, health, stop.ps1
+        shell: powershell   # Windows PowerShell 5.1, as on a typical user PC
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\setup.ps1
+          .\start.ps1 -Background -NoBrowser
+          $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/health' -TimeoutSec 5
+          if ($health.app -ne 'JoeFX') { throw 'Health check did not return JoeFX' }
+          .\stop.ps1
+          Start-Sleep -Seconds 4
+          $stillRunning = $true
+          try { Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/health' -TimeoutSec 2 | Out-Null } catch { $stillRunning = $false }
+          if ($stillRunning) { throw 'stop.ps1 left the server running' }
+      - name: Server logs
+        if: failure()
+        shell: powershell
+        run: Get-Content -ErrorAction SilentlyContinue .runtime\server.out.log, .runtime\server.err.log
+
+  browser:
+    name: browser smoke (Chromium) and JS syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            constraints.txt
+            requirements*.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements-dev.txt -c constraints.txt
+      - run: for f in joefx/static/*.js tests/*.cjs; do node --check "$f"; done
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Start JoeFX on isolated data
+        run: |
+          JOEFX_DATA_DIR="$RUNNER_TEMP/joefx-data" nohup python -m joefx > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 40); do curl -sf http://127.0.0.1:8765/api/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - run: node tests/browser_smoke.cjs
+        env:
+          JOEFX_BROWSER_CHANNEL: chromium
+          JOEFX_BROWSER_ARTIFACTS: ${{ runner.temp }}/browser
+      - name: Upload browser artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-artifacts
+          path: |
+            ${{ runner.temp }}/browser
+            ${{ runner.temp }}/server.log
