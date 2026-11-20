@@ -9,7 +9,7 @@ are about evidence, most of which only you and your broker demo can produce.
 
 | # | Gate | Status | Evidence / what is missing |
 |---|------|--------|----------------------------|
-| 1 | Software works where you run it | **Partly** | 229 tests pass on Linux with Python 3.11 and 3.13; upgrade from a v1 database, concurrency at 20,000 bars, malformed input and multi-tab use are tested. CI on Windows is written but **has not run**: every job failed in ~2 s with no runner (a private-repo Actions minutes/billing limit, not a test failure). |
+| 1 | Software works where you run it | **Partly** | On Linux: 232 tests pass on Python 3.13 and 240 on 3.11 (more optional tests run there); upgrade from a v1 database, concurrency at 20,000 bars, malformed input and multi-tab use are tested. **Nothing has run on Windows yet**: the CI workflow exists, but in both runs so far every job failed within 2–4 s, before any step ran, with no runner assigned. The reason is shown at the top of the failed run on GitHub; it could not be read from here. |
 | 2 | Native bridge compiled and reviewed | **Partly** | MT5 compiled with 0 errors on 19 Nov (see VALIDATION.md). **MT4 has never been compiled.** Only EURUSD and XAUUSD routes exist. |
 | 3 | Broker demo runtime acceptance | **Not started** | Every step of [OPERATOR_ACCEPTANCE.md](OPERATOR_ACCEPTANCE.md) on your own HFM demo: protective stops on the server, rejections, partial fills, disconnects, restarts, emergency stop. |
 | 4 | Evidence of an edge | **None** | Three textbook strategies with fixed parameters; all research so far is on synthetic data. Needs a frozen strategy and a forward **demo** record across market regimes, with positive expectancy after real spreads, commission and swaps. Backtests on data you have already seen do not count. |
@@ -19,8 +19,10 @@ are about evidence, most of which only you and your broker demo can produce.
 
 ## What to do next, in order
 
-1. Fix GitHub Actions (Settings → Billing → Actions, or make the repository
-   public) so CI runs on Windows; check it is green.
+1. Open the latest failed CI run on GitHub (Actions tab) and read the message
+   at the top of a job; fix whatever it names (often Actions billing or a
+   spending limit on private repositories) so CI runs on Windows, and check it
+   is green. Keep the repository private.
 2. Run JoeFX on your PC and import your terminal's real H1 history for each pair
    you care about; use the Scanner to see which instruments your equity can afford.
 3. Work through OPERATOR_ACCEPTANCE.md on a **demo** account with

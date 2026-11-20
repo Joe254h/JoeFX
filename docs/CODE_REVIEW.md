@@ -98,3 +98,28 @@ honest labelling everywhere. The weaknesses are elsewhere:
 - **Claude API example** (`examples/claude_supervisor.py`) and design notes.
 
 Test suite: 114 → 199 tests (one optional test skips unless the `anthropic` SDK is installed).
+
+## Hardening pass — 20 November 2026
+
+Everything below was reproduced before fixing, fixed in its own commit, and pinned by a
+test that fails on the old code.
+
+| # | Defect | Evidence before the fix | Fix |
+|---|--------|------------------------|-----|
+| 12 | `requirements-forecast.txt` could not install on Python 3.11 | numpy 2.5.x requires Python ≥ 3.12 | `90822ab` numpy pinned per interpreter (2.4.6 on 3.11) |
+| 13 | `database is locked` under load | 45 s soak at 20,000 bars: 7 failures, including a terminal snapshot; heavy maths ran inside the exclusive write lock | `112bc53` read path without the lock, cached analysis, compute-then-verify writes |
+| 14 | A failing stream notification reported a committed write as failed | Database held the new value while the caller got `RuntimeError` | `146b646` notify after commit, log on failure |
+| 15 | Skill check crashed without optional packages | `POST /api/forecast/evaluate` → 500 `ModuleNotFoundError` | `11214a7` clean 409 |
+| 16 | A second tab broke the first tab's actions, including Emergency stop | Chromium: "Valid CSRF token required" after opening a second tab (since the first release) | `3c348f4` tabs share one session |
+| 17 | Six tabs locked every tab out of the server | Chromium: 7th tab never loaded; a fetch from tab 1 timed out | `cf93a50` one shared live stream per browser |
+| 18 | Idle automation ticks computed indicators (regression from #13) | 826 ms CPU per idle tick at 20,000 bars | `b7fcc4c` cheap checks first: 28 ms |
+| 19 | Follower tabs flapped to Polling under throttled timers | Fake-clock jump of 44 s: "Polling" with the owner alive | `5c57941` ask the owner before falling back |
+
+Also added: an upgrade test from a real v1 database, a route sweep (every `/api` route,
+malformed input, asserting requests reach handlers), seeded valid-operation fuzzing,
+a soak, coverage of weight loading and Ollama, the Scanner and Kronos panel in the
+browser smoke test, a multi-tab browser test and a CI workflow (Ubuntu and Windows,
+Python 3.11 and 3.13). An earlier version of the route sweep passed hollowly: a
+mid-sweep bootstrap made every later POST fail authentication before reaching a
+handler; it now asserts that requests get through. Tests: 232 on Python 3.13
+(240 on 3.11 with numpy/pandas). See [REAL_MONEY_READINESS.md](REAL_MONEY_READINESS.md).
