@@ -273,6 +273,7 @@ function startStream() {
 const HOSTED_POLL_MS=15000;
 function showHosted() {
   $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo · temporary state');
+  text('footer-scope','Hosted research demo · paper replay only · no terminal, no demo arming, no live-account orders');
   setLive(false,'Polling');
 }
 async function connect() {
