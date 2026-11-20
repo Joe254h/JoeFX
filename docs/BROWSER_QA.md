@@ -45,7 +45,7 @@ npm install --ignore-scripts
 npm run test:browser
 ```
 
-`PLAYWRIGHT_MODULE` and `AXE_CORE_PATH` may point to already installed development dependencies. `JOEFX_BROWSER_URL`, `JOEFX_BROWSER_CHANNEL` and `JOEFX_BROWSER_ARTIFACTS` override the default loopback URL, `msedge` channel and test output directory. The machine-readable result contains a separate `downloadEvidence` array, including `browserSaved: false` when delivery is blocked. Accessibility violation JSON and screenshots accompany it. `--boot-only` checks initial rendering without mutation.
+`PLAYWRIGHT_MODULE` and `AXE_CORE_PATH` may point to already installed development dependencies. `JOEFX_BROWSER_URL`, `JOEFX_BROWSER_CHANNEL` and `JOEFX_BROWSER_ARTIFACTS` override the default loopback URL, `msedge` channel and test output directory. The machine-readable result contains a separate `downloadEvidence` array, including `browserSaved: false` when delivery is blocked. Accessibility violation JSON and screenshots accompany it. `--boot-only` checks initial rendering without mutation. Screenshots are written only when `JOEFX_SCREENSHOTS_DIR` is set (for example `JOEFX_SCREENSHOTS_DIR=docs/screenshots` to refresh the documentation images), so a test run never modifies tracked files. `tests/browser_multitab.cjs` separately checks that eight tabs share one live stream and that Emergency stop works from any tab.
 
 Artifacts: [desktop overview](screenshots/overview-desktop.png), [320px overview](screenshots/overview-mobile.png). Broker demo execution, native terminal runtime and profitability are separate outstanding operator checks.
 

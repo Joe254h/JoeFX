@@ -140,3 +140,20 @@ def test_validation_bar_counts_cover_the_simulated_bars_exactly():
     simulated = validation['in_sample']['bars'] + validation['out_of_sample']['bars']
     assert simulated == 600 - WARMUP_BARS
     assert validation['in_sample']['warmup_bars'] == WARMUP_BARS
+
+
+def test_tabs_share_one_session_so_older_tabs_keep_working(tmp_path):
+    """Each tab bootstraps; minting a new session per tab overwrote the shared
+    cookie, so older tabs' actions, including the emergency stop, failed CSRF."""
+    from fastapi.testclient import TestClient
+    from joefx.app import create_app
+    with TestClient(create_app(tmp_path, testing=True), base_url='http://127.0.0.1:8765') as browser:
+        first_tab = browser.get('/api/bootstrap').json()['csrf_token']
+        second_tab = browser.get('/api/bootstrap').json()['csrf_token']  # same cookie jar
+        assert second_tab == first_tab
+        stop = browser.post('/api/emergency-stop', json={}, headers={'X-CSRF-Token': first_tab})
+        assert stop.status_code == 200 and stop.json()['kill_switch'] is True
+        browser.cookies.clear()
+        browser.cookies.set('joefx_session', 'unknown-or-expired', domain='127.0.0.1', path='/api')
+        fresh = browser.get('/api/bootstrap').json()['csrf_token']
+        assert fresh != first_tab  # an invalid cookie still gets a new session

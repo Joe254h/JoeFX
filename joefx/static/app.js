@@ -1,23 +1,26 @@
 import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
-import {priceChart,equityChart} from './charts.js';
+import {priceChart,equityChart,forecastChart} from './charts.js';
 
-let state=null,csrf='',range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
+let state=null,csrf='',hosted=false,range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
 const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
 
 async function bootstrap() {
   const response=await fetch('/api/bootstrap',{credentials:'same-origin',cache:'no-store'});
   if(!response.ok)throw new Error('Cannot establish the local browser session.');
-  csrf=(await response.json()).csrf_token;
+  const session=await response.json();csrf=session.csrf_token;hosted=session.hosted===true;document.body.dataset.hosted=String(hosted);
 }
-async function api(path,body,renew=true) {
+async function api(path,body,renew=true,retry=false) {
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000),method=body===undefined?'GET':'POST';
   try {
     const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',signal:controller.signal,
       headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf},...(body===undefined?{}:{body:JSON.stringify(body)})});
-    if(response.status===401&&renew) {
+    let csrfRefused=false;
+    if(response.status===403&&renew){try{csrfRefused=String((await response.clone().json()).detail||'').includes('CSRF');}catch{}}
+    if((response.status===401||csrfRefused)&&renew) {
       await bootstrap();
-      if(method==='GET')return api(path,undefined,false);
+      // Reads and idempotent safety actions (stop, disarm) retry once; other actions ask the operator.
+      if(method==='GET'||retry)return api(path,body,false,false);
       throw new Error('Your local session was renewed. Review the current state and submit the action again.');
     }
     let data;try{data=await response.json();}catch{throw new Error(`Local server returned an unreadable response (${response.status}).`);}
@@ -55,7 +58,7 @@ async function perform(button,task,message,{priority=false}={}) {
   }
 }
 function redrawCharts() {
-  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview')priceChart(state,range,follow);if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
+  requestAnimationFrame(()=>{if(!state)return;if(activeView==='overview'){priceChart(state,range,follow);forecastChart(state);}if(activeView==='lab'&&state.backtest)equityChart(state.backtest.equity_curve);});
 }
 function showView(key,focus=true) {
   if(!(key in views))key='overview';
@@ -103,7 +106,7 @@ form('risk-form',(element,button)=>perform(button,async()=>{
   const values=Object.fromEntries([...new FormData(element)].map(([key,value])=>[key,Number(value)]));
   const result=await api('/api/risk',values);$('#risk-dirty').hidden=true;return result;
 },'Risk policy saved for future decisions. Demo execution disarmed; native backstops remain independent.'));
-$('#emergency-stop').addEventListener('click',()=>perform($('#emergency-stop'),()=>api('/api/emergency-stop',{}),'Emergency stop latched. New entries stopped; existing broker/manual positions were not liquidated.',{priority:true}));
+$('#emergency-stop').addEventListener('click',()=>perform($('#emergency-stop'),()=>api('/api/emergency-stop',{},true,true),'Emergency stop latched. New entries stopped; existing broker/manual positions were not liquidated.',{priority:true}));
 form('stop-reset-form',(element,button)=>perform(button,async()=>{
   const result=await api('/api/emergency-reset',{confirmation:$('#stop-phrase').value});$('#stop-phrase').value='';return result;
 },'Local stop cleared. Automation stays off; broker loss latches and unresolved intents remain intact.'));
@@ -121,6 +124,9 @@ form('calendar-form',(element,button)=>perform(button,()=>{
   return api('/api/calendar/import',{events});
 },result=>`${result.count} scheduled events imported. Coverage remains unverified; actual and consensus values must use comparable units.`));
 
+form('forecast-form',(element,button)=>perform(button,()=>api('/api/forecast',{horizon:Number($('#forecast-horizon').value),samples:Number($('#forecast-samples').value)}),
+  result=>`Kronos ${result.model}: ${result.headline}. Research output only; check its skill before giving it weight.`));
+$('#forecast-evaluate').addEventListener('click',()=>perform($('#forecast-evaluate'),()=>api('/api/forecast/evaluate',{}),result=>`${result.verdict} (skill ${result.skill_vs_naive}).`));
 form('scan-form',(element,button)=>perform(button,async()=>{
   lastScan=await api('/api/scan',{equity:Number($('#scan-equity').value),include_backtests:$('#scan-backtests').checked});return lastScan;
 },result=>`Scanned ${result.scanned} instruments: ${result.setup_count} setups, ${result.candidates.length} within the risk budget. A screen, not an order.`));
@@ -149,7 +155,7 @@ form('arm-form',(element,button)=>perform(button,()=>{
   const bridge=state.bridge;if(!bridge.connected||!bridge.account||!bridge.spec)throw new Error('No fresh observed terminal route.');
   return api('/api/integration/arm',{account_id:bridge.account.account_id,platform:bridge.account.platform,server:bridge.account.server,symbol:bridge.spec.symbol,confirmation:$('#arm-phrase').value});
 },()=>{$('#arm-phrase').value='';return 'The matching observed demo route is armed. Independent server and native risk checks still control every entry.';}));
-$('#disarm-demo').addEventListener('click',()=>perform($('#disarm-demo'),()=>api('/api/integration/disarm',{}),'Demo entries disarmed. Existing protective stops remain with the broker.',{priority:true}));
+$('#disarm-demo').addEventListener('click',()=>perform($('#disarm-demo'),()=>api('/api/integration/disarm',{},true,true),'Demo entries disarmed. Existing protective stops remain with the broker.',{priority:true}));
 
 // Fetch within the authenticated session before offering a browser download.
 // This also gives expired sessions and server errors a useful, retryable surface.
@@ -178,49 +184,107 @@ for(const link of document.querySelectorAll('a[download]'))link.addEventListener
 // a 'state' event says something changed. Polling is the fallback when the
 // stream is down. Stream events are notifications only and carry no authority.
 let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
+// One stream per browser, not per tab. Browsers allow about six HTTP/1.1
+// connections per site; with one stream per tab, six tabs used every slot and
+// no request from any tab (including Emergency stop) could reach the server.
+// The tab holding a Web Lock owns the single EventSource and relays events to
+// the other tabs over a BroadcastChannel; when it closes, another tab takes over.
+const STREAM_LOCK='joefx-live-stream',channel=('BroadcastChannel' in window)?new BroadcastChannel(STREAM_LOCK):null;
+let streamOwner=false,streamStarted=false,lastShared=0;
 function setLive(live,label) {
-  streamLive=live;const element=$('#stream-status');if(!element)return;
-  element.dataset.live=String(live);text('stream-status-text',label||(live?'Live':'Polling'));
+  const next=label||(live?'Live':'Polling'),element=$('#stream-status');streamLive=live;
+  if(streamOwner)channel?.postMessage({type:'_status',live,label:next});
+  if(!element)return;
+  element.dataset.live=String(live);
+  // role=status announces each change once; skip identical updates so screen readers are not spammed.
+  if($('#stream-status-text').textContent!==next)text('stream-status-text',next);
 }
 function scheduleRefresh() {
   if(refreshTimer)return;
   refreshTimer=setTimeout(()=>{refreshTimer=null;if(!actionBusy&&!document.hidden)refresh().catch(()=>{});},350);
 }
 function tick(id,value){const element=document.getElementById(id);if(!element)return;element.textContent=value;element.classList.remove('flash');void element.offsetWidth;element.classList.add('flash');}
-function onQuote(event) {
-  const q=JSON.parse(event.data).data,digits=q.digits??5;
+function onQuote(raw) {
+  const q=JSON.parse(raw).data,digits=q.digits??5;
   tick('live-quote-symbol',q.symbol);tick('live-quote-bid',number(q.bid,digits));tick('live-quote-ask',number(q.ask,digits));
   text('live-quote-meta',`${q.platform} · spread ${number(q.spread,digits)} · ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
   $('#live-quote')?.removeAttribute('data-empty');
 }
-function onReplay(event) {
-  const r=JSON.parse(event.data).data;
+function onReplay(raw) {
+  const r=JSON.parse(raw).data;
   text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars} · equity ${money(r.equity)}${r.side!=='hold'?` · ${r.side.toUpperCase()} setup${r.accepted?' taken':' skipped'}`:''}`);
+}
+const STREAM_EVENTS=['hello','state','library','quote','replay','forecast','scan'];
+function dispatchStream(type,raw) {
+  if(type==='hello'){setLive(true);scheduleRefresh();}
+  else if(type==='state'||type==='library')scheduleRefresh();
+  else if(type==='quote')onQuote(raw);
+  else if(type==='replay')onReplay(raw);
+  else if(type==='forecast'){const f=JSON.parse(raw).data;text('live-replay',`Kronos · ${f.symbol} · ${f.headline}`);scheduleRefresh();}
+  else if(type==='scan'){const s=JSON.parse(raw).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);}
 }
 function openStream() {
   if(!('EventSource' in window))return;
   stream?.close();stream=new EventSource('/api/stream');
-  stream.addEventListener('hello',()=>{setLive(true);scheduleRefresh();});
-  stream.addEventListener('state',scheduleRefresh);
-  stream.addEventListener('library',scheduleRefresh);
-  stream.addEventListener('quote',onQuote);
-  stream.addEventListener('replay',onReplay);
-  stream.addEventListener('scan',event=>{const s=JSON.parse(event.data).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);});
+  for(const type of STREAM_EVENTS)stream.addEventListener(type,event=>{dispatchStream(type,event.data);channel?.postMessage({type,raw:event.data});});
   stream.onerror=()=>{
     setLive(false,'Reconnecting');
     // CLOSED usually means the session expired (401): renew it, then reopen.
     if(stream.readyState===EventSource.CLOSED)setTimeout(()=>bootstrap().then(openStream).catch(()=>setLive(false,'Polling')),3000);
   };
 }
+function startStream() {
+  if(streamStarted)return;streamStarted=true;
+  if(channel&&navigator.locks) {
+    channel.onmessage=({data})=>{
+      if(streamOwner){if(data?.type==='_status?')channel.postMessage({type:'_status',live:streamLive,label:$('#stream-status-text')?.textContent});return;}
+      lastShared=Date.now();
+      if(data?.type==='_status')setLive(data.live,data.label);
+      else if(STREAM_EVENTS.includes(data?.type))dispatchStream(data.type,data.raw);
+    };
+    // Granted to one tab at a time and held until that tab closes; the others wait in line.
+    navigator.locks.request(STREAM_LOCK,()=>new Promise(()=>{streamOwner=true;openStream();}));
+    channel.postMessage({type:'_status?'});
+    // Timers in long-hidden tabs are throttled (to about once a minute), so silence alone does not
+    // mean the owner is gone: ask it directly and only fall back to polling if nobody answers.
+    let pinging=false;
+    const checkOwner=()=>{
+      if(streamOwner||pinging||Date.now()-lastShared<=30000)return;
+      pinging=true;const askedAt=Date.now();channel.postMessage({type:'_status?'});
+      setTimeout(()=>{pinging=false;if(lastShared<askedAt)setLive(false,'Polling');},3000);
+    };
+    setInterval(()=>{
+      if(streamOwner)channel.postMessage({type:'_status',live:streamLive,label:$('#stream-status-text')?.textContent});
+      else checkOwner();
+    },10000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkOwner();});
+  } else {
+    // No Web Locks/BroadcastChannel: one stream per tab, released while the tab is hidden.
+    openStream();
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){stream?.close();stream=null;setLive(false,'Paused');}
+      else if(!stream)openStream();
+    });
+  }
+}
 
+// Hosted research demo (Vercel): the server refuses the stream, terminal, arming and
+// automation there, so say so up front and poll gently instead of streaming.
+const HOSTED_POLL_MS=15000;
+function showHosted() {
+  $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo · temporary state');
+  text('footer-scope','Hosted research demo · paper replay only · no terminal, no demo arming, no live-account orders');
+  setLive(false,'Polling');
+}
 async function connect() {
-  try{await bootstrap();await refresh();openStream();}
+  try{await bootstrap();await refresh();if(hosted)showHosted();else startStream();}
   catch(error){$('#connection-error').hidden=false;text('connection-error-text',error.message);text('local-status','Local server offline');$('#local-status').classList.add('offline');$('#loading').hidden=true;$('#main-content').setAttribute('aria-busy','false');}
 }
 $('#retry').addEventListener('click',()=>connect());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy)refresh().catch(()=>{});});
 setInterval(()=>{
   if(document.hidden||actionBusy||!state)return;
+  if(hosted&&Date.now()-lastRefreshAt<HOSTED_POLL_MS)return;
   // While streaming, only a slow safety refresh; otherwise poll every 4 s.
   if(streamLive&&Date.now()-lastRefreshAt<60000)return;
   refresh().catch(error=>{text('local-status','Connection interrupted');$('#local-status').classList.add('offline');$('#connection-error').hidden=false;text('connection-error-text',error.message);});

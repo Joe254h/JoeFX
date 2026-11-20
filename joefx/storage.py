@@ -1,10 +1,14 @@
 """Small transactional SQLite store. No runtime state belongs in source control."""
 from contextlib import contextmanager
 import json
+import logging
 from pathlib import Path
 import secrets
 import sqlite3
 import threading
+
+
+logger = logging.getLogger('joefx.storage')
 
 
 class Store:
@@ -71,6 +75,20 @@ class Store:
             db.close()
         return [json.loads(payload) for symbol, payload in rows if symbols is None or symbol in symbols]
 
+    def read(self):
+        """Committed state without the write lock.
+
+        WAL mode lets readers proceed while a writer holds the lock, so read-only
+        paths (UI polls, scans) never queue behind slow writes or block them.
+        Callers must not write the returned dict back; use transaction().
+        """
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            row = db.execute('SELECT payload FROM state WHERE id=1').fetchone()
+        finally:
+            db.close()
+        return json.loads(row[0]) if row else {}
+
     @contextmanager
     def transaction(self):
         # BEGIN IMMEDIATE also serializes independent processes, not just threads.
@@ -88,14 +106,26 @@ class Store:
             if changed:
                 db.execute('INSERT INTO state(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (payload,))
             db.commit()
-            if changed:
-                with self._revision_lock:
-                    self.revision += 1
-                    revision = self.revision
-                if self.on_commit:
-                    self.on_commit(revision)
         except Exception:
             db.rollback()
             raise
         finally:
             db.close()
+        if changed:
+            self._notify_commit()
+
+    def _notify_commit(self):
+        """Tell listeners about a committed change. Never fails the write.
+
+        Runs after commit and outside the transaction: a broken listener must
+        not turn a recorded write (for example a broker acknowledgement) into
+        an error the caller would treat as 'not recorded'.
+        """
+        with self._revision_lock:
+            self.revision += 1
+            revision = self.revision
+        if self.on_commit:
+            try:
+                self.on_commit(revision)
+            except Exception:
+                logger.exception('Commit notification failed; the write itself succeeded')

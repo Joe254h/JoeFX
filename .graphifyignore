@@ -1,0 +1,4 @@
+# Third-party code: keep the graph about JoeFX itself.
+joefx/vendor/
+.claude/
+graphify-out/

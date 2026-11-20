@@ -61,6 +61,23 @@ export function priceChart(state, range = 60, follow = false) {
   text('chart-context',`${follow?'Replay window':'Research history'} · ${bars.length} of ${all.length} bars · replay cursor ${cursor}/${all.length} at ${date(cursorTime,true)}${ci<0?' (outside this chart window)':''}. ${state.market.source.kind==='synthetic'?'Synthetic example, not a live quote.':'Independently verify bid data and UTC provenance.'}`);
   table('ohlc-table','Latest dataset candles · UTC',[{label:'Time',value:b=>date(b.time,true)},{label:'Open',value:b=>number(b.open,digits)},{label:'High',value:b=>number(b.high,digits)},{label:'Low',value:b=>number(b.low,digits)},{label:'Close',value:b=>number(b.close,digits)}],bars.slice(-6));
 }
+export function forecastChart(state) {
+  const target=document.getElementById('forecast-chart'),f=state.forecast;
+  if(!target||!target.clientWidth)return;
+  if(!f||f.symbol!==state.market.symbol){target.replaceChildren();return;}
+  const history=state.market.candles.slice(-48),h=200,{width,svg}=frame(target,h,`Kronos ${f.model} forecast for ${f.symbol}: last ${history.length} closes, then the median and 10th–90th percentile band of ${f.samples} sampled paths.`);
+  const left=4,right=70,top=12,bottom=24,pw=width-left-right,ph=h-top-bottom,total=history.length+f.path.length,digits=state.market.spec.digits;
+  const values=[...history.map(b=>b.close),...f.path.flatMap(p=>[p.p10,p.p90])];
+  let min=Math.min(...values),max=Math.max(...values);const pad=(max-min||max*.001)*.12;min-=pad;max+=pad;
+  const x=i=>left+pw*i/Math.max(1,total-1),y=v=>top+(max-v)/(max-min)*ph;
+  for(let i=0;i<4;i++){const v=min+(max-min)*i/3;svg.append(svgNode('line',{x1:left,y1:y(v),x2:width-right,y2:y(v),stroke:colors.grid}));svg.append(svgNode('text',{x:width-right+8,y:y(v)+4,fill:colors.muted,'font-size':10,'font-family':MONO},number(v,digits)));}
+  const n=history.length,band=[...f.path.map((p,i)=>`${x(n+i)},${y(p.p90)}`),...[...f.path].reverse().map((p,i)=>`${x(n+f.path.length-1-i)},${y(p.p10)}`)];
+  svg.append(svgNode('polygon',{points:`${x(n-1)},${y(history.at(-1).close)} ${band.join(' ')}`,fill:'#3567b8',opacity:.14}));
+  svg.append(svgNode('polyline',{points:history.map((b,i)=>`${x(i)},${y(b.close)}`).join(' '),fill:'none',stroke:colors.text,'stroke-width':1.4}));
+  svg.append(svgNode('polyline',{points:[`${x(n-1)},${y(history.at(-1).close)}`,...f.path.map((p,i)=>`${x(n+i)},${y(p.median)}`)].join(' '),fill:'none',stroke:colors.ema50,'stroke-width':1.6,'stroke-dasharray':'4 3'}));
+  svg.append(svgNode('line',{x1:x(n-1),y1:top,x2:x(n-1),y2:h-bottom,stroke:colors.muted,'stroke-dasharray':'2 3'}));
+  svg.append(svgNode('text',{x:x(n-1)+4,y:h-8,fill:colors.muted,'font-size':10,'font-family':MONO},'forecast →'));
+}
 export function equityChart(curve) {
   const target=document.getElementById('equity-chart'); if(!target.clientWidth || !curve?.length)return;
   const h=190,{width,svg}=frame(target,h,'Backtest closing equity in USD. One closing point per bar; opening drawdown marks are reflected in the metric separately.');

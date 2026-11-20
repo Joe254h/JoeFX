@@ -1,0 +1,19 @@
+# The hosted research demo needs only main.py, requirements.txt and joefx/.
+# Excluding the rest keeps the function small and stops Vercel from picking a
+# test fixture as the app (the cause of every failed deployment before main.py).
+/.claude
+/.github
+/docs
+/examples
+/graphify-out
+/integrations
+/tests
+/tools
+/*.ps1
+/*.cmd
+/package.json
+/package-lock.json
+/node_modules
+/requirements-dev.txt
+/requirements-forecast.txt
+/constraints.txt

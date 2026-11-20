@@ -4,7 +4,7 @@ An original, free, local trading research workbench for **30 instruments** — a
 
 ![JoeFX overview](docs/screenshots/overview-desktop.png)
 
-**This release does not place real-account trades.** Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
+**This release does not place real-account trades.** See [real-money readiness](docs/REAL_MONEY_READINESS.md) for what would have to be true first. Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
 
 ## Start on Windows
 
@@ -60,6 +60,14 @@ The browser subscribes to `GET /api/stream` (Server-Sent Events). The server pus
 
 [`examples/claude_supervisor.py`](examples/claude_supervisor.py) connects Claude to JoeFX's read-only tools through the Anthropic SDK's tool runner. It is opt-in, needs `pip install anthropic` and an `ANTHROPIC_API_KEY`, and has no order authority. See [docs/CLAUDE_API.md](docs/CLAUDE_API.md) for what it adds, costs and limits.
 
+## Optional free model tools
+
+- **Kronos forecasts** (open-weights, MIT): `pip install -r requirements-forecast.txt`, then use the Kronos panel on the Overview. It samples many future paths and has a built-in skill check against a naive "no change" forecast.
+- **Free LLM summaries**: point `JOEFX_LLM_BASE_URL` at FreeLLMAPI or Ollama running on this computer.
+- **Claude Code skills** in `.claude/skills` (Graphify, UI UX Pro Max, SkillSpector's skill-inspector), vetted and pinned. `CLAUDE.md` explains how Claude Code should combine them.
+
+See [docs/FREE_TOOLS.md](docs/FREE_TOOLS.md) for setup and for the tools that were reviewed and rejected.
+
 ## Optional local language model
 
 Ollama is optional and is not installed by this project. If you already run a suitable local model, set `JOEFX_OLLAMA_MODEL` to its installed identifier before starting JoeFX. Ask the agent for an “Ollama summary.” Only the fixed local endpoint `http://127.0.0.1:11434` is used, with bounded input/output and no order authority. Model output is unverified prose and cannot arm a terminal or change risk limits. Check model hardware needs and licence separately. [Ollama API documentation](https://docs.ollama.com/api/generate).
@@ -70,6 +78,6 @@ All application source is supplied. The GitHub repository is `Joe254h/JoeFX`; co
 
 To regenerate a source-only ZIP with per-file SHA256 verification, run `python tools/package_source.py --output ..\JoeFX-source.zip`. It excludes runtime data, environments, secrets, compiled EAs and test artifacts; platform integration ZIPs separately include the available compiled MT5 file.
 
-No domain or hosting purchase is required. See [deployment ideas](docs/DEPLOYMENT.md) for private remote access, a future authenticated public gateway, and why free static hosting cannot operate a Windows MetaTrader terminal.
+No domain or hosting purchase is required. The linked Vercel project serves a research-only [hosted demo](docs/VERCEL.md) with no terminal bridge, demo arming or automation. See [deployment ideas](docs/DEPLOYMENT.md) for private remote access, a future authenticated public gateway, and why free static hosting cannot operate a Windows MetaTrader terminal.
 
 The project source is MIT licensed. Referenced repositories are research evidence, not bundled implementations or endorsements. Dependencies retain their own licences. No trading return is promised.

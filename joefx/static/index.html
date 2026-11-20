@@ -14,7 +14,7 @@
   <div class="app-shell">
     <header class="masthead">
       <div class="masthead-row">
-        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span class="brand-scope">Local research desk · 127.0.0.1</span></div>
+        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span id="brand-scope" class="brand-scope">Local research desk · 127.0.0.1</span></div>
         <nav id="navigation" aria-label="Main">
           <button data-view="overview" aria-current="page">Overview</button>
           <button data-view="lab">Strategy lab</button>
@@ -25,7 +25,7 @@
           <button data-view="integrations">Integrations</button>
         </nav>
         <div class="top-status">
-          <span id="stream-status" class="stream-status" data-live="false" title="Server-Sent Events stream; falls back to polling"><i aria-hidden="true"></i><span id="stream-status-text">Connecting</span></span>
+          <span id="stream-status" class="stream-status" data-live="false" role="status" aria-atomic="true" title="Server-Sent Events stream; falls back to polling"><i aria-hidden="true"></i><span class="sr-only">Data stream: </span><span id="stream-status-text">Connecting</span></span>
           <span id="local-status" class="status-label"><i class="status-dot" aria-hidden="true"></i>Connecting</span>
           <span id="terminal-status" class="terminal-status">Terminal disconnected</span>
           <span class="tag">DEMO ONLY</span>
@@ -40,6 +40,7 @@
     <div class="workspace">
       <main id="main-content" tabindex="-1" aria-busy="true">
         <div id="connection-error" class="notice error" hidden><div><strong>Cannot reach the local workbench</strong><p id="connection-error-text">Check that JoeFX is running.</p></div><button id="retry" class="button secondary" type="button">Retry connection</button></div>
+        <div id="hosted-notice" class="notice subtle hosted-notice" hidden><span class="notice-icon" aria-hidden="true">i</span><p><strong>Hosted research demo.</strong> State is temporary and resets whenever the host starts a new instance. The terminal bridge, demo arming, paper automation and the live stream are off here; run JoeFX on your own computer for those.</p></div>
         <div class="page-heading"><div><h1 id="page-title" tabindex="-1">Market overview</h1><p id="page-description">Research, risk and execution context in one place.</p></div><div class="heading-context"><span id="instrument-badge" class="instrument-badge">—</span><span id="source-badge" class="tag amber">Loading data</span><span id="dataset-date" class="small muted">Reading local state…</span></div></div>
         <div id="feedback" role="status" aria-live="polite" class="feedback" hidden></div>
         <div id="loading" class="loading-state" role="status"><div class="skeleton"></div><div class="skeleton large"></div><p>Loading the local ledger and research dataset…</p></div>
@@ -55,6 +56,7 @@
               <section class="panel chart-panel"><div class="panel-heading"><div><h2><span id="chart-symbol">—</span> <span class="muted normal">/ H1</span></h2></div><div class="chart-tools" aria-label="Price chart range"><button class="range-button" data-range="60" aria-label="Show last 60 bars" aria-pressed="true">60</button><button class="range-button" data-range="120" aria-label="Show last 120 bars" aria-pressed="false">120</button><button class="range-button" data-range="300" aria-label="Show last 300 bars" aria-pressed="false">300</button><button id="follow-replay" class="range-button" aria-pressed="false">Follow replay</button></div></div><div class="chart-quote"><strong id="latest-price">—</strong><span id="price-change" class="mono small">—</span><span id="chart-unit" class="small muted">—</span></div><div id="price-chart" class="price-chart" role="img" aria-label="Research price chart"></div><div class="chart-legend"><span><i class="legend-candle"></i> Bid OHLC</span><span><i class="legend-line teal"></i> EMA 20</span><span><i class="legend-line gold"></i> EMA 50</span><span class="push-right">Time: UTC</span></div><p id="chart-context" class="chart-caption">Research history and replay cursor are separate.</p><details class="data-disclosure"><summary>Recent OHLC data</summary><div id="ohlc-table" class="table-scroll"></div></details></section>
               <section class="panel decision-panel"><div class="panel-heading"><div><h2>Decision context</h2></div><span id="decision-badge" class="tag">WAITING</span></div><div id="decision-content" class="decision-content"></div><div class="panel-divider"></div><h3>Dataset indicators</h3><div id="indicator-grid" class="indicator-grid"></div><p class="small muted">Closed-bar descriptions of this dataset. Indicators do not establish a trading edge.</p><div class="action-row"><button class="button primary" data-paper="step" type="button">Step one bar</button><button class="button secondary" data-paper="toggle" type="button">Start paper replay</button></div></section>
             </div>
+            <section class="panel forecast-panel"><div class="panel-heading"><h2>Kronos forecast <span class="muted normal">· research model</span></h2><span id="forecast-status" class="tag">NOT RUN</span></div><div class="forecast-grid"><div class="forecast-output"><div id="forecast-chart" class="forecast-chart" role="img" aria-label="Kronos forecast fan chart"></div><p id="forecast-headline" class="forecast-headline">No forecast yet.</p><div id="forecast-steps" class="table-scroll"></div></div><div class="forecast-controls"><form id="forecast-form" class="form-stack"><div class="form-row"><label>Horizon (H1 bars)<input id="forecast-horizon" type="number" min="1" max="48" step="1" value="24" required></label><label>Sample paths<input id="forecast-samples" type="number" min="2" max="64" step="1" value="16" required></label></div><button id="forecast-run" class="button primary" type="submit">Run forecast</button><button id="forecast-evaluate" class="button secondary" type="button">Check skill vs no-change</button></form><div id="forecast-eval" class="separated"></div><p id="forecast-warning" class="small muted separated"></p></div></div></section>
             <section class="panel"><div class="panel-heading"><div><h2>Recent activity</h2></div><button class="text-button" data-open-view="risk" type="button">Open full ledger <span aria-hidden="true">↗</span></button></div><div id="recent-activity" class="table-scroll"></div></section>
           </section>
           <section id="view-lab" class="view" aria-label="Strategy lab" hidden>
@@ -93,7 +95,7 @@
             </div>
           </section>
         </div>
-        <footer class="workspace-footer"><span>Runs on this computer only · paper replay and explicitly armed demo routes · no live-account orders</span><span id="last-sync">Waiting for state</span></footer>
+        <footer class="workspace-footer"><span id="footer-scope">Runs on this computer only · paper replay and explicitly armed demo routes · no live-account orders</span><span id="last-sync">Waiting for state</span></footer>
       </main>
     </div>
   </div>

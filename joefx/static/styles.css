@@ -52,6 +52,7 @@
 body { margin: 0; background: var(--canvas); color: var(--ink); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
+button, a, input, select, textarea, summary { transition: color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease, text-decoration-color .15s ease; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
@@ -77,6 +78,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; line-he
 .push-right { margin-left: auto; }
 .full-span { grid-column: 1 / -1; }
 .full-span p { margin-bottom: 14px; }
+
+/* Announced to screen readers, not shown. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 .skip-link { position: fixed; left: 16px; top: -100px; padding: 10px 14px; background: var(--ink); color: #fff; z-index: 100; }
 .skip-link:focus { top: 12px; }
@@ -210,6 +214,7 @@ td.num { text-align: right; }
 /* ---- Notices & feedback ------------------------------------------------ */
 .notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; background: var(--sunken); font-size: 12.5px; }
 .notice.subtle { color: var(--ink-2); }
+.notice.hosted-notice { margin-bottom: 20px; }
 .notice.error { background: var(--down-wash); color: var(--down); margin-bottom: 20px; align-items: center; justify-content: space-between; }
 .notice.error p { color: var(--ink-2); }
 .notice-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; border: 1px solid var(--ink-3); font: 10px var(--mono); color: var(--ink-2); margin-top: 1px; }
@@ -266,6 +271,13 @@ details .form-stack { margin-top: 12px; }
 .board-symbol small, .board-data small { color: var(--ink-3); font-size: 11px; }
 .board-data .tag { justify-self: start; }
 .setup-list { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* ---- Kronos forecast ---------------------------------------------------- */
+.forecast-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .34fr); gap: var(--gutter); }
+.forecast-chart { height: 200px; width: 100%; min-width: 0; overflow: hidden; }
+.forecast-chart svg { display: block; width: 100%; height: 100%; }
+.forecast-headline { font-family: var(--mono); font-size: 12.5px; margin: 8px 0 12px; }
+@media (max-width: 1180px) { .forecast-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- News --------------------------------------------------------------- */
 .provider-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--rule); }
