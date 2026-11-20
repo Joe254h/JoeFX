@@ -124,5 +124,5 @@ a soak, coverage of weight loading and Ollama, the Scanner and Kronos panel in t
 browser smoke test, a multi-tab browser test and a CI workflow (Ubuntu and Windows,
 Python 3.11 and 3.13). An earlier version of the route sweep passed hollowly: a
 mid-sweep bootstrap made every later POST fail authentication before reaching a
-handler; it now asserts that requests get through. Tests: 232 on Python 3.13
-(240 on 3.11 with numpy/pandas). See [REAL_MONEY_READINESS.md](REAL_MONEY_READINESS.md).
+handler; it now asserts that requests get through. Tests after the hosted mode
+(defects 20-21): 258 passed on Python 3.13, 4 optional skips. See [REAL_MONEY_READINESS.md](REAL_MONEY_READINESS.md).

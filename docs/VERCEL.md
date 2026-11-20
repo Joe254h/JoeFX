@@ -35,6 +35,10 @@ The app has **no login of its own**. Keep Vercel **Deployment Protection**
 (Vercel Authentication) on, so only members of your Vercel team can open
 deployments. Treat any "share link" Vercel creates as public for its lifetime.
 
+This project's protection covers "all deployments except custom domains". **Do
+not attach a custom domain** unless protection is extended to it: a custom
+domain would serve this app, which has no login, to anyone.
+
 ## Which link
 
 - Each push to a branch gets a preview URL plus a stable branch URL of the form
