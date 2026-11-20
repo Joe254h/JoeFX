@@ -294,14 +294,19 @@ let browser;
     assert.equal(await page.locator('#price-chart svg').count(),1);
     await page.getByRole('button',{name:'RSI',exact:true}).click();
   });
-  await check('Command palette and number keys move between views', async () => {
+  await check('Command palette moves between views; single keys do nothing', async () => {
     await page.locator('body').click({position:{x:5,y:300}});
     await page.keyboard.press('Control+k');
     await page.locator('#palette[open]').waitFor();
     await page.keyboard.type('scanner');
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>location.hash==='#scanner'&&!document.querySelector('#palette').open);
-    await page.keyboard.press('1');
+    await page.locator('body').click({position:{x:5,y:300}});
+    await page.keyboard.press('1');await page.keyboard.press('/');
+    assert.equal(await page.evaluate(()=>location.hash),'#scanner','no single-character shortcuts (WCAG 2.1.4)');
+    assert.equal(await page.evaluate(()=>document.querySelector('#palette').open),false);
+    await page.keyboard.press('Control+k');await page.locator('#palette[open]').waitFor();
+    await page.keyboard.type('market overview');await page.keyboard.press('Enter');
     await page.waitForFunction(()=>location.hash==='#overview');
   });
   await check('Kronos panel shows install guidance or a ready model, never a dead control', async () => {

@@ -24,7 +24,7 @@
         <button data-view="integrations">Integrations</button>
       </nav>
       <div class="top-status">
-        <button id="palette-open" class="search-button" type="button" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><span>Go to…</span><kbd>Ctrl K</kbd></button>
+        <button id="palette-open" class="search-button" type="button" aria-label="Go to a view, instrument or action (Ctrl K)" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><span>Go to…</span><kbd>Ctrl K</kbd></button>
         <span class="scope-label" title="Paper replay and an explicitly armed demo route only. Real-account orders are refused.">Demo only</span>
         <button id="emergency-stop" class="button danger compact" type="button" disabled><span aria-hidden="true">■</span> Emergency stop</button>
       </div>
@@ -216,7 +216,8 @@
           </section>
 
           <section id="view-integrations" class="view" aria-label="Integrations" hidden>
-            <div class="integration-grid">
+            <p id="hosted-integrations" class="strip" hidden>MetaTrader downloads, the bridge key and demo arming exist only in the local app (<code>python -m joefx</code> on your computer). The observation panels below stay empty here.</p>
+            <div id="integration-controls" class="integration-grid">
               <section class="pane" aria-labelledby="connect-heading">
                 <div class="pane-head"><h2 id="connect-heading">Connect MetaTrader</h2></div>
                 <div class="download-row"><a class="button primary" href="/api/integration/download?platform=MT5" download>Download MT5 package</a><a class="button secondary" href="/api/integration/download?platform=MT4" download>Download MT4 package</a></div>
@@ -264,7 +265,7 @@
     <form method="dialog" class="palette-form">
       <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Go to a view, instrument or action" placeholder="Go to a view, instrument or action" autocomplete="off" spellcheck="false">
       <ul id="palette-list" role="listbox" aria-label="Results"></ul>
-      <p class="palette-hint small muted"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close · <kbd>?</kbd> shortcuts</p>
+      <p class="palette-hint small muted"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close</p>
     </form>
   </dialog>
 </body>

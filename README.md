@@ -34,7 +34,7 @@ Working in the terminal:
 
 - **Watchlist** (left): all 30 instruments with last price, change and provenance beside every price: `SYN` synthetic sample, `CSV` import, `TRM` terminal history. Arrow keys move through it; Enter or a click opens one, and JoeFX asks first if that would reset paper progress, a backtest, automation or an armed route.
 - **Position size** (Overview): what the saved risk policy allows at a given equity and stop (× ATR), and the equity a minimum lot would need. Computed on the server through the same risk checks as paper replay; it never creates an order.
-- **Keyboard**: `Ctrl K` or `/` opens a palette for views, instruments and common actions; `1`–`7` switch views; with the chart focused, arrow keys move the crosshair and its O/H/L/C readout.
+- **Keyboard**: `Ctrl K` (`⌘ K` on a Mac) opens a palette for views, instruments and common actions; with the chart focused, arrow keys move the crosshair and its O/H/L/C readout. There are no single-key shortcuts to trigger by accident.
 
 Use the emergency stop to halt new entries. It does not silently close manual positions. The computer, web application and terminal must remain running and connected for automation; a domain does not provide availability.
 

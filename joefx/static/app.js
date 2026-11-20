@@ -276,6 +276,7 @@ function startStream() {
 const HOSTED_POLL_MS=15000;
 function showHosted() {
   $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo');
+  $('#integration-controls').hidden=true;$('#hosted-integrations').hidden=false;
   text('footer-scope','Hosted demo · paper only · no terminal, no arming, no live orders');
   setLive(false,'Polling');
 }
@@ -364,7 +365,7 @@ $('#size-form').addEventListener('submit',event=>{event.preventDefault();schedul
 const palette=$('#palette'),paletteInput=$('#palette-input'),paletteList=$('#palette-list');
 let paletteItems=[],paletteIndex=0;
 function commands() {
-  const items=Object.entries(views).map(([key,name],i)=>({label:name,kind:`view · ${i+1}`,run:()=>{location.hash=key;showView(key);}}));
+  const items=Object.entries(views).map(([key,name])=>({label:name,kind:'view',run:()=>{location.hash=key;showView(key);}}));
   for(const row of state?.watchlist||[])items.push({label:`Open ${row.symbol}`,kind:row.kind?`${row.name}${row.symbol===state.market.symbol?' · open':''}`:'no data',run:()=>openInstrument(row.symbol,null)});
   items.push({label:'Step one bar',kind:'paper replay',run:()=>document.querySelector('[data-paper="step"]').click()},
     {label:'Scan library',kind:'scanner',run:()=>{location.hash='scanner';showView('scanner');$('#scan-form').requestSubmit();}},
@@ -393,10 +394,7 @@ paletteInput.addEventListener('keydown',event=>{
 });
 palette.addEventListener('click',event=>{if(event.target===palette)palette.close();});
 $('#palette-open').addEventListener('click',openPalette);
+// Ctrl/Cmd+K only: single-character shortcuts would need an off switch (WCAG 2.1.4).
 document.addEventListener('keydown',event=>{
-  const typing=event.target.closest?.('input,textarea,select,[contenteditable="true"]');
-  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openPalette();return;}
-  if(typing||event.ctrlKey||event.metaKey||event.altKey||document.querySelector('dialog[open]'))return;
-  if(event.key==='/'){event.preventDefault();openPalette();}
-  else if(/^[1-7]$/.test(event.key)){const key=Object.keys(views)[Number(event.key)-1];location.hash=key;showView(key);}
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='k'){event.preventDefault();openPalette();}
 });
