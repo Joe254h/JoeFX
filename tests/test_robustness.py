@@ -41,8 +41,10 @@ def client(tmp_path):
 
 def test_malformed_input_never_causes_a_server_error(client):
     assert len(client.routes) >= 30
-    errors = []
+    errors, reached = [], 0
     for method, path in client.routes:
+        if path == '/api/bootstrap':
+            continue  # re-bootstrapping mid-sweep could invalidate the CSRF token and hide handlers
         headers = {'X-JoeFX-Bridge-Key': client.bridge_key} if path.startswith('/api/bridge/') else {}
         if method in ('GET', 'HEAD'):
             for query in QUERIES:
@@ -55,9 +57,12 @@ def test_malformed_input_never_causes_a_server_error(client):
             for body in BODIES:
                 response = client.request(method, path, content=body.encode(),
                                           headers=headers | {'Content-Type': 'application/json'})
+                reached += response.status_code not in (401, 403)
                 if response.status_code >= 500:
                     errors.append((method, path, body[:40], response.status_code))
     assert errors == []
+    # Guard against a hollow pass: almost every request must reach validation or a handler.
+    assert reached > 0.95 * sum(len(BODIES) for m, p in client.routes if m == 'POST')
 
 
 def csv_text(rng):

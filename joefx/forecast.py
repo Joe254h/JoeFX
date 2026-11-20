@@ -119,6 +119,13 @@ def sample_paths(predictor, candles: list[Candle], horizon: int, samples: int, s
     return pick('close'), pick('high'), pick('low'), [t.to_pydatetime() for t in y_time]
 
 
+def _require_numeric():
+    """Raise ForecastUnavailable (a clean 409) before any optional import can fail."""
+    missing = [m for m in ('numpy', 'pandas') if importlib.util.find_spec(m) is None]
+    if missing:
+        raise ForecastUnavailable(f"Kronos needs {', '.join(missing)}; {availability()['install']}")
+
+
 def _validated(candles, horizon, samples):
     if not isinstance(horizon, int) or not 1 <= horizon <= 48:
         raise ValueError('horizon must be 1..48 H1 bars')
@@ -155,6 +162,7 @@ def summarize(closes, highs, lows, times, last_close: float, atr: float | None, 
 def forecast(candles: list[Candle], symbol: str, horizon: int = 24, samples: int = 16, seed: int = 7,
              predictor=None) -> dict:
     _validated(candles, horizon, samples)
+    _require_numeric()
     name = canonical_symbol(symbol) or symbol
     digits = INSTRUMENTS[name]['digits'] if name in INSTRUMENTS else 5
     predictor = predictor or ENGINE.predictor(model_name())
@@ -172,8 +180,10 @@ def forecast(candles: list[Candle], symbol: str, horizon: int = 24, samples: int
 def evaluate(candles: list[Candle], symbol: str, horizon: int = 12, samples: int = 8, cuts: int = 8,
              seed: int = 11, predictor=None) -> dict:
     """Walk back through the dataset: forecast from past cut points, score against what happened."""
-    import numpy as np
     _validated(candles, horizon, samples)
+    _require_numeric()
+    predictor = predictor or ENGINE.predictor(model_name())
+    import numpy as np
     if not 2 <= cuts <= 30:
         raise ValueError('cuts must be 2..30')
     latest_cut = len(candles) - horizon
@@ -181,7 +191,6 @@ def evaluate(candles: list[Candle], symbol: str, horizon: int = 12, samples: int
     points = sorted({int(x) for x in np.linspace(earliest_cut, latest_cut, cuts)})
     if len(points) < 2 or earliest_cut >= latest_cut:
         raise ValueError(f'Need at least {MIN_BARS + 2 * horizon} bars to evaluate')
-    predictor = predictor or ENGINE.predictor(model_name())
     rows = []
     for k, cut in enumerate(points):
         history = candles[:cut]
