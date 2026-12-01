@@ -73,7 +73,9 @@ export function renderOverview(state) {
   text('replay-time',`${date(bars[Math.min(paper.cursor-1,bars.length-1)].time,true)}`);
   text('paper-exposure',paper.positions.length?`${number(paper.positions.reduce((sum,p)=>sum+p.volume,0),2)} lots`:'Flat');
   text('exposure-note',`${paper.positions.length} open, ${paper.trades.length} closed`);
-  text('chart-symbol',market.symbol);$('#latest-price').replaceChildren(dealerQuote(last.close,spec.digits,instrumentOption(state,market.symbol)?.pip_size));
+  text('chart-symbol',market.symbol);// Screen readers get the plain number; the dealer-quote spans are visual only.
+  const quote=node('span');quote.setAttribute('aria-hidden','true');quote.append(dealerQuote(last.close,spec.digits,instrumentOption(state,market.symbol)?.pip_size));
+  $('#latest-price').replaceChildren(node('span',number(last.close,spec.digits),'sr-only'),quote);
   const change=(last.close/prior.close-1)*100; text('price-change',`${change>=0?'+':'−'}${percent(Math.abs(change))}`);$('#price-change').className=change<0?'negative':'positive';
   text('chart-unit',instrumentOption(state,market.symbol)?.price_unit||'quote price');
   const decision=paper.last_decision,area=$('#decision-content');
