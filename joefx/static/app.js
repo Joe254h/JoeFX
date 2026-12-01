@@ -318,9 +318,18 @@ async function openInstrument(symbol,button,view=null) {
   if(row&&!row.kind){feedback(`No ${symbol} data yet. Load samples for missing instruments or import a CSV in Strategy lab.`,'error');return;}
   if(symbol===state.market.symbol){if(view){location.hash=view;showView(view);}return;}
   const lost=progressSummary();
-  if(lost.length&&!await confirmDialog(`Open ${symbol}?`,`Opening ${symbol} resets ${lost.join(', ')}. The demo route is disarmed either way.`,`Open ${symbol}`))return;
+  if(lost.length&&!await confirmDialog(`Open ${symbol}?`,`Opening ${symbol} resets ${lost.join(', ')}. The demo route is disarmed either way.`,`Open ${symbol}`)){refocus(button,symbol);return;}
   await perform(button,async()=>{const result=await api('/api/market/activate',{symbol});if(view){location.hash=view;showView(view);}return result;},
     result=>`${result.symbol} (${result.source}) opened. Paper experiment reset; demo execution disarmed.`);
+  if(!view)refocus(button,symbol);
+}
+// A stream event can redraw the watchlist (or scanner board) while the dialog is
+// open; the browser would then return focus to a detached row, i.e. to the page.
+function refocus(opener,symbol) {
+  const target=opener?.isConnected?opener:document.querySelector(`.wl-row[data-symbol="${symbol}"],[data-activate="${symbol}"]`);
+  if(!target)return;
+  if(target.classList.contains('wl-row'))for(const row of watchlist.querySelectorAll('.wl-row'))row.tabIndex=row===target?0:-1;
+  target.focus();
 }
 
 // ---- Watchlist ------------------------------------------------------------------

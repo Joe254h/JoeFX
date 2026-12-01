@@ -264,8 +264,14 @@ let browser;
     await page.keyboard.press('Enter');
     await page.locator('#confirm-dialog[open]').waitFor();
     assert.match(await page.locator('#confirm-body').textContent(),/resets the paper replay/);
+    // A state change while the dialog is open redraws the watchlist behind it.
+    const cursor=(await state()).paper.cursor;
+    await page.evaluate(async()=>{const csrf=(await (await fetch('/api/bootstrap')).json()).csrf_token;
+      await fetch('/api/paper/step',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});});
+    await page.waitForFunction(c=>document.querySelector('#replay-progress').textContent.startsWith(String(c+1)),cursor);
     await page.getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal((await state()).market.symbol,'USDJPY','cancel keeps the open instrument');
+    assert.equal(await page.evaluate(()=>document.activeElement?.dataset?.symbol),'EURGBP','focus returns to the row after a redraw');
     await page.keyboard.press('Enter');
     await page.getByRole('button',{name:'Open EURGBP',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#instrument-badge').textContent==='EURGBP');
