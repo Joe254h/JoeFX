@@ -47,7 +47,7 @@
   --radius: 4px;
   --top: 46px;
   --status: 28px;
-  --rail: 264px;
+  --rail: 300px;
   --pad: 20px;
   font-family: var(--sans);
   font-size: 13px;
@@ -128,7 +128,7 @@ main { min-width: 0; padding: 0 var(--pad) 32px; outline: none; }
 .watchlist-foot p { font-size: 11.5px; }
 .wl-group { list-style: none; margin: 0; padding: 0; }
 .wl-group-label { font-size: 12px; font-weight: 600; color: var(--graphite); padding: 12px 12px 3px; }
-.wl-row { display: grid; grid-template-columns: 54px 52px minmax(0, 1fr) 66px 48px; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 12px; border: 0; background: none; text-align: left; font-size: 12.5px; font-stretch: 87.5%; color: var(--ink); box-shadow: inset 3px 0 0 transparent; }
+.wl-row { display: grid; grid-template-columns: 52px 48px minmax(28px, 1fr) 68px 48px; align-items: center; gap: 5px; width: 100%; height: 30px; padding: 0 12px; border: 0; background: none; text-align: left; font-size: 12.5px; font-stretch: 87.5%; color: var(--ink); box-shadow: inset 3px 0 0 transparent; }
 .wl-row:hover { background: var(--hover); }
 .wl-row[aria-current="true"] { background: var(--paper); box-shadow: inset 3px 0 0 var(--ink); }
 .wl-row:focus-visible { outline-offset: -2px; }

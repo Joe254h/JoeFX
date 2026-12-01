@@ -254,6 +254,8 @@ let browser;
     await nav('Overview');
     assert.equal(await page.locator('#watchlist .wl-row').count(),30);
     assert.equal(await page.locator('#watchlist .wl-row .prov-synthetic').count(),30);
+    assert.ok((await page.locator('#watchlist .wl-row .wl-spark').first().boundingBox()).width>=24,'sparkline has room');
+    assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#watchlist .wl-row > *')].filter(e=>e.scrollWidth>e.clientWidth+1).length),0,'no clipped watchlist cell');
     await page.getByRole('button',{name:'Step one bar',exact:true}).click();
     await page.waitForFunction(async () => (await (await fetch('/api/state')).json()).paper.equity_curve.length > 0);
     await page.locator('#watchlist .wl-row[aria-current="true"]').focus();
