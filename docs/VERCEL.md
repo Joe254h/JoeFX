@@ -43,8 +43,9 @@ domain would serve this app, which has no login, to anyone.
 
 - Each push to a branch gets a preview URL plus a stable branch URL of the form
   `<project>-git-<branch>-<team>.vercel.app`.
-- The production URL (`<project>-<team>.vercel.app`) serves `main`. It starts
-  working once a branch containing `main.py` is merged.
+- The production URL (`<project>-<team>.vercel.app`) serves `main`. PR #2
+  (merged 20 Nov) brought `main.py` to `main`, so production serves the hosted
+  demo too; later branch work appears there only after it is merged.
 
 ## Why trading stays on your computer
 

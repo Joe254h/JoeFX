@@ -9,7 +9,7 @@ are about evidence, most of which only you and your broker demo can produce.
 
 | # | Gate | Status | Evidence / what is missing |
 |---|------|--------|----------------------------|
-| 1 | Software works where you run it | **Partly** | On Linux (20 Nov): 277 tests pass on Python 3.13 and 268 on 3.11; optional PyTorch, numpy and anthropic tests skip where those packages are not installed; upgrade from a v1 database, concurrency at 20,000 bars, malformed input and multi-tab use are tested. **Nothing has run on Windows yet**: the CI workflow exists, but in all five runs so far (to 20 Nov) every job failed within 1–4 s, before any step ran, with no runner assigned. The reason is shown on each failed job's page on GitHub; it could not be read from here. The green checks on the pull request are Vercel's hosted demo, not tests. |
+| 1 | Software works where you run it | **Partly** | On Linux (20 Nov): 277 tests pass on Python 3.13 and 268 on 3.11; optional PyTorch, numpy and anthropic tests skip where those packages are not installed; upgrade from a v1 database, concurrency at 20,000 bars, malformed input and multi-tab use are tested. **Nothing has run on Windows yet**: every CI run so far (seven, to 20 Nov, including the push to `main` after PR #2 merged) failed before any step ran. GitHub's annotation on the jobs says: "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings." It is an account billing setting, not a code failure. The green checks are Vercel's hosted demo, not tests. |
 | 2 | Native bridge compiled and reviewed | **Partly** | MT5 compiled with 0 errors on 19 Nov (see VALIDATION.md). **MT4 has never been compiled.** Only EURUSD and XAUUSD routes exist. |
 | 3 | Broker demo runtime acceptance | **Not started** | Every step of [OPERATOR_ACCEPTANCE.md](OPERATOR_ACCEPTANCE.md) on your own HFM demo: protective stops on the server, rejections, partial fills, disconnects, restarts, emergency stop. |
 | 4 | Evidence of an edge | **None** | Three textbook strategies with fixed parameters; all research so far is on synthetic data. Needs a frozen strategy and a forward **demo** record across market regimes, with positive expectancy after real spreads, commission and swaps. Backtests on data you have already seen do not count. |
@@ -19,10 +19,9 @@ are about evidence, most of which only you and your broker demo can produce.
 
 ## What to do next, in order
 
-1. Open the latest failed CI run on GitHub (Actions tab) and read the message
-   at the top of a job; fix whatever it names (often Actions billing or a
-   spending limit on private repositories) so CI runs on Windows, and check it
-   is green. Keep the repository private.
+1. In GitHub, Settings → Billing & plans: fix the failed payment or raise the
+   Actions spending limit (the jobs' own message names this), then re-run CI
+   and check it is green on Windows. Keep the repository private.
 2. Run JoeFX on your PC and import your terminal's real H1 history for each pair
    you care about; use the Scanner to see which instruments your equity can afford.
 3. Work through OPERATOR_ACCEPTANCE.md on a **demo** account with

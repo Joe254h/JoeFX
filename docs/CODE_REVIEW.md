@@ -120,6 +120,7 @@ test that fails on the old code.
 | 22 | Browser fixture checks failing since the instrument registry | `--observations-only`: gold costs shown as 0.400 USD/oz and an outdated unit label expectation; the mode had not been rerun after `612124d` | `9d155e0` costs show the decimals they need; expectation follows the registry wording |
 | 23 | Position size and scanner understated the binding risk limit | With daily loss at 0.3% and per-entry risk at 0.5%, the size tool reported 0.5% and too little equity for a minimum lot; the scanner overstated the budget. Lot sizes were right (they come from `evaluate_risk`) | `4e60f02` lowest of per-entry, aggregate, daily-loss and drawdown limits |
 | 24 | Keyboard focus lost after the open dialog | Intermittent browser failure: a stream event redrew the watchlist while the confirmation was open, so Cancel returned focus to a detached row and Enter did nothing | `1c82df6` focus goes back to the row for that symbol; the test forces a redraw during the dialog |
+| 25 | Watchlist sparklines disappeared after the visual restyle | Fixed columns, gaps and padding were 268 px in a 264 px rail, so the sparkline column was 0 px | `c1a2533` 300 px rail; the browser test asserts sparkline width and no clipped cell |
 
 Terminal redesign (same day): the user judged the UI AI-generated. Removed the
 page slogans, aphorisms, arrows, pill badges, info boxes and giant figures, and
