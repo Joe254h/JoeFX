@@ -1,4 +1,4 @@
-import {$,node,text,number,money,feedback} from './ui.js';
+import {$,node,text,number,money,feedback,cap} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,renderSize,instrumentOption} from './views.js';
 import {priceChart,equityChart,forecastChart} from './charts.js';
 
@@ -26,7 +26,7 @@ async function api(path,body,renew=true,retry=false) {
     }
     let data;try{data=await response.json();}catch{throw new Error(`Local server returned an unreadable response (${response.status}).`);}
     if(!response.ok) {
-      const issues=data.issues?.map(issue=>`${issue.location.join('.')}: ${issue.message}`).join(' · ');
+      const issues=data.issues?.map(issue=>`${issue.location.join('.')}: ${issue.message}`).join('; ');
       throw new Error(issues||data.detail||`Local request failed (${response.status}).`);
     }
     return data;
@@ -68,7 +68,7 @@ function showView(key,focus=true) {
   for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
   for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
   text('page-title',views[key]);
-  document.title=`${views[key]} · JoeFX`;
+  document.title=`${views[key]}, JoeFX`;
   if(focus)$('#page-title').focus({preventScroll:true});
   redrawCharts();if(key==='overview')scheduleSize();
 }
@@ -119,7 +119,7 @@ $('#refresh-news').addEventListener('click',()=>perform($('#refresh-news'),()=>a
 for(const id of ['news-search','news-tone'])document.getElementById(id).addEventListener('input',()=>{if(state)renderNews(state);});
 form('headline-form',(element,button)=>perform(button,async()=>{
   const article=await api('/api/news/analyze',{headline:$('#headline').value,source:$('#headline-source').value});
-  const result=$('#headline-result');result.hidden=false;result.replaceChildren(node('strong',`${article.sentiment.label.toUpperCase()} · text score ${number(article.sentiment.score,2)}`),node('p',article.interpretation),node('p','Manual source and publication date are not independently verified.'));
+  const result=$('#headline-result');result.hidden=false;result.replaceChildren(node('strong',`${cap(article.sentiment.label)} tone, text score ${number(article.sentiment.score,2)}`),node('p',article.interpretation),node('p','Manual source and publication date are not independently verified.'));
   return article;
 },'Headline analyzed as untrusted text. No order authority was granted.'));
 form('calendar-form',(element,button)=>perform(button,()=>{
@@ -210,12 +210,12 @@ function tick(id,value){const element=document.getElementById(id);if(!element)re
 function onQuote(raw) {
   const q=JSON.parse(raw).data,digits=q.digits??5;
   tick('live-quote-symbol',q.symbol);tick('live-quote-bid',number(q.bid,digits));tick('live-quote-ask',number(q.ask,digits));
-  text('live-quote-meta',`${q.platform} · spread ${number(q.spread,digits)} · ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
+  text('live-quote-meta',`${q.platform}, spread ${number(q.spread,digits)} at ${new Date(q.quote_time).toISOString().slice(11,19)} UTC`);
   $('#live-quote')?.removeAttribute('data-empty');
 }
 function onReplay(raw) {
   const r=JSON.parse(raw).data;
-  text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars} · equity ${money(r.equity)}${r.side!=='hold'?` · ${r.side.toUpperCase()} setup${r.accepted?' taken':' skipped'}`:''}`);
+  text('live-replay',`${r.symbol} replay ${r.cursor}/${r.bars}, equity ${money(r.equity)}${r.side!=='hold'?`, ${r.side} setup${r.accepted?' taken':' skipped'}`:''}`);
 }
 const STREAM_EVENTS=['hello','state','library','quote','replay','forecast','scan'];
 function dispatchStream(type,raw) {
@@ -223,8 +223,8 @@ function dispatchStream(type,raw) {
   else if(type==='state'||type==='library')scheduleRefresh();
   else if(type==='quote')onQuote(raw);
   else if(type==='replay')onReplay(raw);
-  else if(type==='forecast'){const f=JSON.parse(raw).data;text('live-replay',`Kronos · ${f.symbol} · ${f.headline}`);scheduleRefresh();}
-  else if(type==='scan'){const s=JSON.parse(raw).data;text('live-replay',`Scan · ${s.scanned} instruments · ${s.setup_count} setups · ${s.candidates} within budget`);}
+  else if(type==='forecast'){const f=JSON.parse(raw).data;text('live-replay',`Kronos ${f.symbol}: ${f.headline}`);scheduleRefresh();}
+  else if(type==='scan'){const s=JSON.parse(raw).data;text('live-replay',`Scan: ${s.scanned} instruments, ${s.setup_count} setups, ${s.candidates} within budget`);}
 }
 function openStream() {
   if(!('EventSource' in window))return;
@@ -277,7 +277,7 @@ const HOSTED_POLL_MS=15000;
 function showHosted() {
   $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo');
   $('#integration-controls').hidden=true;$('#hosted-integrations').hidden=false;
-  text('footer-scope','Hosted demo · paper only · no terminal, no arming, no live orders');
+  text('footer-scope','Hosted demo: paper only, no terminal, arming or live orders');
   setLive(false,'Polling');
 }
 async function connect() {
@@ -375,7 +375,7 @@ const palette=$('#palette'),paletteInput=$('#palette-input'),paletteList=$('#pal
 let paletteItems=[],paletteIndex=0;
 function commands() {
   const items=Object.entries(views).map(([key,name])=>({label:name,kind:'view',run:()=>{location.hash=key;showView(key);}}));
-  for(const row of state?.watchlist||[])items.push({label:`Open ${row.symbol}`,kind:row.kind?`${row.name}${row.symbol===state.market.symbol?' · open':''}`:'no data',run:()=>openInstrument(row.symbol,null)});
+  for(const row of state?.watchlist||[])items.push({label:`Open ${row.symbol}`,kind:row.kind?`${row.name}${row.symbol===state.market.symbol?', open now':''}`:'no data',run:()=>openInstrument(row.symbol,null)});
   items.push({label:'Step one bar',kind:'paper replay',run:()=>document.querySelector('[data-paper="step"]').click()},
     {label:'Scan library',kind:'scanner',run:()=>{location.hash='scanner';showView('scanner');$('#scan-form').requestSubmit();}},
     {label:'Refresh news',kind:'news',run:()=>{location.hash='news';showView('news');$('#refresh-news').click();}},

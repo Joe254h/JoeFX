@@ -83,15 +83,15 @@ let browser;
       fixture.bridge.quote.time=new Date(Date.now()-120000).toISOString();fixture.bridge.connected=false;
       fixture.bridge.baseline.locked=true;fixture.bridge.baseline.lock_reason='Daily equity loss limit reached (includes floating P/L)';
       fixture.bridge.blockers.push('Broker quote is stale or from the future');await reload();
-      assert.equal(await page.locator('#broker-quote-status').textContent(),'STALE / INVALID TIME');
-      assert.equal(await page.locator('#broker-loss-status').textContent(),'LOSS LOCK LATCHED');
+      assert.equal(await page.locator('#broker-quote-status').textContent(),'Stale / invalid time');
+      assert.equal(await page.locator('#broker-loss-status').textContent(),'Loss lock latched');
       assert.ok((await page.locator('#broker-capital').textContent()).includes('Daily equity loss limit reached'));
       assert.ok((await page.locator('#broker-quote').textContent()).includes('Disconnected or stale snapshot'));
     });
     await check('Uninitialized zero-capital baseline is observation only',async()=>{
       fixture.bridge.baseline={initialized:false,day:'2026-11-19',day_start_equity:0,peak_equity:0,locked:false,lock_reason:null};
       fixture.bridge.account.equity=0;await reload();
-      assert.equal(await page.locator('#broker-loss-status').textContent(),'UNINITIALIZED');
+      assert.equal(await page.locator('#broker-loss-status').textContent(),'Uninitialized');
       assert.ok((await page.locator('#broker-capital').textContent()).includes('Uninitialized · observation only'));
     });
     await check('Stored paper cost assumptions distinguish gold and forex from Lab',async()=>{
@@ -167,7 +167,7 @@ let browser;
     await page.getByRole('button', {name: 'Run tools', exact: true}).click();
     await page.locator('#agent-result[data-ready="true"]').waitFor();
     await page.getByText('risk_budget', {exact: true}).last().waitFor();
-    assert.ok((await page.locator('#agent-result').textContent()).includes('no order authority'));
+    assert.match(await page.locator('#agent-result').textContent(),/no order authority/i);
   });
   await check('Untrusted headline is literal text, never markup', async () => {
     await nav('News & events');
@@ -320,7 +320,7 @@ let browser;
     const status=(await state()).forecast_status;
     await page.locator('#forecast-status').waitFor();
     if(!status.available){
-      assert.equal(await page.locator('#forecast-status').textContent(),'NOT INSTALLED');
+      assert.equal(await page.locator('#forecast-status').textContent(),'Not installed');
       assert.ok(await page.locator('#forecast-run').isDisabled() && await page.locator('#forecast-evaluate').isDisabled());
       assert.match(await page.locator('#forecast-headline').textContent(),/Missing: .*requirements-forecast/);
     } else {

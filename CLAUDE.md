@@ -45,9 +45,11 @@ Vetted, pinned copies live in `.claude/skills/` (provenance in its README).
    in the graph.
 2. **UI work: `ui-ux-pro-max` for UX rules, not visual direction.** Query
    `python .claude/skills/ui-ux-pro-max/scripts/search.py "<topic>" --domain ux`
-   for accessibility/interaction checks. Keep the market-data-sheet direction
-   and token roles documented at the top of `joefx/static/styles.css` (light
-   canvas, ruled tables, one signal accent); do not adopt its generic dark
+   for accessibility/interaction checks. Keep the direction and token roles
+   documented at the top of `joefx/static/styles.css`: light paper, ruled
+   tables, Archivo only (Plex Mono for code), sentence case, the bullion accent
+   for marks only, warnings as caution chips, provenance next to every price,
+   and dealer-quote prices as the one flourish. Do not adopt its generic dark
    dashboard or landing-page recommendations.
 3. **Before adding any skill, plugin, MCP server or third-party tool, use
    `skill-inspector`.** Run `skillspector scan <dir> --no-llm`, read the source

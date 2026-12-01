@@ -13,7 +13,7 @@
   <a class="skip-link" href="#main-content">Skip to workspace</a>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span id="brand-scope" class="brand-scope">Research desk · 127.0.0.1</span></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span id="brand-scope" class="brand-scope">Research desk on 127.0.0.1</span></div>
       <nav id="navigation" aria-label="Main">
         <button data-view="overview" aria-current="page">Overview</button>
         <button data-view="lab">Strategy lab</button>
@@ -36,7 +36,7 @@
         <div id="watchlist" class="watchlist-body"></div>
         <div class="watchlist-foot">
           <button id="watchlist-load" class="text-button" type="button" hidden>Load samples for missing instruments</button>
-          <p class="small muted"><abbr title="Synthetic sample, not market data" class="prov prov-synthetic">SYN</abbr> synthetic · <abbr title="Imported CSV" class="prov prov-csv">CSV</abbr> import · <abbr title="Terminal history" class="prov prov-terminal">TRM</abbr> terminal</p>
+          <p class="small muted"><span class="prov prov-synthetic">Synthetic</span> marks practice data, not market prices.</p>
         </div>
       </aside>
 
@@ -47,8 +47,8 @@
             <span id="instrument-badge" class="instrument-badge">—</span>
             <span id="instrument-name" class="instrument-name">—</span>
           </div>
-          <div class="instrument-quote"><strong id="latest-price">—</strong><span id="price-change">—</span><span id="chart-unit" class="muted small">—</span></div>
-          <div class="instrument-meta"><span id="source-badge" class="provenance">Loading data</span><span id="dataset-date" class="muted small">Reading state…</span></div>
+          <div class="instrument-quote"><strong id="latest-price">—</strong><span id="price-change">—</span><span id="source-badge" class="provenance">Loading data</span></div>
+          <div class="instrument-meta"><span id="chart-unit" class="muted small">—</span><span id="dataset-date" class="muted small">Reading state…</span></div>
           <button id="watchlist-toggle" class="button compact secondary watchlist-toggle" type="button" aria-expanded="false" aria-controls="watchlist-panel">Watchlist</button>
         </div>
         <h1 id="page-title" class="sr-only" tabindex="-1">Market overview</h1>
@@ -76,7 +76,7 @@
 
               <div class="side-pane">
                 <section class="pane" aria-labelledby="paper-heading">
-                  <div class="pane-head"><h2 id="paper-heading">Paper account</h2><span class="muted small">simulated</span></div>
+                  <div class="pane-head"><h2 id="paper-heading">Paper account</h2><span class="muted small">Simulated</span></div>
                   <dl class="kv">
                     <div><dt>Equity</dt><dd><strong id="paper-equity">—</strong><small id="paper-pnl"></small></dd></div>
                     <div><dt>Risk budget</dt><dd><strong id="risk-budget">—</strong><small id="risk-budget-note"></small></dd></div>
@@ -87,12 +87,12 @@
                 </section>
 
                 <section class="pane" aria-labelledby="decision-heading">
-                  <div class="pane-head"><h2 id="decision-heading">Last decision</h2><span id="decision-badge" class="tag">WAITING</span></div>
+                  <div class="pane-head"><h2 id="decision-heading">Last decision</h2><span id="decision-badge" class="tag">Waiting</span></div>
                   <div id="decision-content" class="decision-content"></div>
                 </section>
 
                 <section class="pane" aria-labelledby="size-heading">
-                  <div class="pane-head"><h2 id="size-heading">Position size</h2><span class="muted small">no order is created</span></div>
+                  <div class="pane-head"><h2 id="size-heading">Position size</h2><span class="muted small">No order is created</span></div>
                   <form id="size-form" class="size-form">
                     <label>Equity (USD)<input id="size-equity" type="number" min="1" max="100000000" step="any" required></label>
                     <label>Stop (× ATR)<input id="size-atr" type="number" min="0.25" max="10" step="0.25" value="2" required></label>
@@ -102,14 +102,14 @@
                 </section>
 
                 <section class="pane" aria-labelledby="indicators-heading">
-                  <div class="pane-head"><h2 id="indicators-heading">Indicators</h2><span class="muted small">last closed bar</span></div>
+                  <div class="pane-head"><h2 id="indicators-heading">Indicators</h2><span class="muted small">Last closed bar</span></div>
                   <div id="indicator-grid" class="indicator-grid"></div>
                 </section>
               </div>
             </div>
 
             <section class="pane forecast-panel" aria-labelledby="forecast-heading">
-              <div class="pane-head"><h2 id="forecast-heading">Kronos forecast <span class="muted normal">research model</span></h2><span id="forecast-status" class="tag">NOT RUN</span></div>
+              <div class="pane-head"><h2 id="forecast-heading">Kronos forecast <span class="muted normal">research model</span></h2><span id="forecast-status" class="tag">Not run</span></div>
               <div class="forecast-grid"><div class="forecast-output"><div id="forecast-chart" class="forecast-chart" role="img" aria-label="Kronos forecast fan chart"></div><p id="forecast-headline" class="forecast-headline">No forecast yet.</p><div id="forecast-steps" class="table-scroll"></div></div><div class="forecast-controls"><form id="forecast-form" class="form-stack"><div class="form-row"><label>Horizon (H1 bars)<input id="forecast-horizon" type="number" min="1" max="48" step="1" value="24" required></label><label>Sample paths<input id="forecast-samples" type="number" min="2" max="64" step="1" value="16" required></label></div><div class="action-row"><button id="forecast-run" class="button primary" type="submit">Run forecast</button><button id="forecast-evaluate" class="button secondary" type="button">Check skill vs no-change</button></div></form><div id="forecast-eval" class="separated"></div><p id="forecast-warning" class="small muted separated"></p></div></div>
             </section>
 
@@ -136,7 +136,7 @@
                 <div id="lab-spec" class="definition-list small"></div>
               </section>
               <section class="pane" aria-labelledby="result-heading">
-                <div class="pane-head"><h2 id="result-heading">Result</h2><span id="backtest-symbol" class="muted small">NOT RUN</span></div>
+                <div class="pane-head"><h2 id="result-heading">Result</h2><span id="backtest-symbol" class="muted small">Not run</span></div>
                 <div id="backtest-empty" class="empty-state"><p>No backtest on this dataset yet. Run one to see costs, skipped entries, a chronological holdout and walk-forward windows.</p></div>
                 <div id="backtest-result" data-ready="false" hidden><div id="backtest-metrics" class="result-metrics"></div><h3 class="sub-head">Closing equity</h3><div id="equity-chart" class="equity-chart" role="img" aria-label="Backtest closing equity chart"></div><p class="chart-caption">One closing mark per bar; drawdown also counts opening dips.</p><div id="validation-summary" class="validation-summary"></div><details><summary>Forward reporting windows</summary><div id="forward-table" class="table-scroll"></div></details><details><summary>Cost, contract and execution assumptions</summary><pre id="backtest-assumptions"></pre></details><details><summary>Realized simulated trades</summary><div id="backtest-trades" class="table-scroll"></div></details></div>
               </section>
@@ -157,26 +157,26 @@
               <form id="scan-form" class="scan-form"><label>Equity used for sizing (USD)<input id="scan-equity" name="equity" type="number" min="1" max="100000000" step="1" required></label><label class="check"><input id="scan-backtests" type="checkbox" checked> Include backtest context <span class="muted">(about 5 s)</span></label><button class="button primary" type="submit">Scan library</button><button id="scan-load-samples" class="button secondary" type="button">Load samples for all instruments</button></form>
               <p id="scan-library" class="small muted">Reading the dataset library…</p>
             </section>
-            <section class="pane" aria-labelledby="candidates-heading"><div class="pane-head"><h2 id="candidates-heading">Within the risk budget</h2><span id="scan-candidate-count" class="muted small">NOT RUN</span></div><div id="scan-candidates" class="table-scroll"></div></section>
+            <section class="pane" aria-labelledby="candidates-heading"><div class="pane-head"><h2 id="candidates-heading">Within the risk budget</h2><span id="scan-candidate-count" class="muted small">Not run</span></div><div id="scan-candidates" class="table-scroll"></div></section>
             <section class="pane" aria-labelledby="board-heading"><div class="pane-head"><h2 id="board-heading">Market board</h2></div><p id="scan-summary" class="scan-summary"></p><div id="scan-board" class="table-scroll board"></div><p id="scan-warning" class="small muted separated"></p></section>
           </section>
 
           <section id="view-news" class="view" aria-label="News and events" hidden>
             <section class="pane" aria-labelledby="publishers-heading"><div class="pane-head"><div><h2 id="publishers-heading">Publishers</h2><p id="news-refresh-time" class="small muted">No feed refresh yet.</p></div><button id="refresh-news" class="button primary compact" type="button">Refresh news</button></div><div id="provider-status" class="provider-grid"></div></section>
             <div class="news-grid">
-              <section class="pane" aria-labelledby="headlines-heading"><div class="pane-head"><h2 id="headlines-heading">Headlines</h2><span id="headline-count" class="muted small">0 ITEMS</span></div><div class="news-filters"><label>Search headlines<input id="news-search" type="search" placeholder="Publisher, topic or currency"></label><label>Text tone<select id="news-tone"><option value="">All tones</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="mixed">Mixed</option><option value="neutral">Neutral</option></select></label></div><p class="small muted">Tone describes the wording, not a currency direction.</p><div id="headline-list" class="headline-list"></div></section>
+              <section class="pane" aria-labelledby="headlines-heading"><div class="pane-head"><h2 id="headlines-heading">Headlines</h2><span id="headline-count" class="muted small">0 items</span></div><div class="news-filters"><label>Search headlines<input id="news-search" type="search" placeholder="Publisher, topic or currency"></label><label>Text tone<select id="news-tone"><option value="">All tones</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="mixed">Mixed</option><option value="neutral">Neutral</option></select></label></div><p class="small muted">Tone describes the wording, not a currency direction.</p><div id="headline-list" class="headline-list"></div></section>
               <div class="side-stack">
                 <section class="pane" aria-labelledby="analyze-heading"><div class="pane-head"><h2 id="analyze-heading">Analyze a headline</h2></div><form id="headline-form" class="form-stack"><label>Headline<textarea id="headline" rows="3" minlength="3" maxlength="500" required placeholder="Paste a headline you are allowed to use"></textarea></label><label>Publisher or source<input id="headline-source" maxlength="100" required placeholder="e.g. Federal Reserve"></label><button class="button secondary" type="submit">Analyze headline</button></form><div id="headline-result" class="inline-result" hidden></div></section>
                 <section class="pane" aria-labelledby="context-heading"><div class="pane-head"><h2 id="context-heading">Fundamental context</h2></div><div id="fundamental-context" class="definition-list small"></div><div id="licensed-sources" class="small muted"></div></section>
               </div>
             </div>
-            <section class="pane" aria-labelledby="events-heading"><div class="pane-head"><h2 id="events-heading">Economic events</h2><span id="calendar-status" class="tag amber">COVERAGE UNVERIFIED</span></div><p id="calendar-warning" class="small muted">An empty calendar is not proof there are no market-moving events.</p><div id="official-calendar-links" class="link-row"></div><div id="calendar-table" class="table-scroll"></div><details><summary>Import scheduled events</summary><form id="calendar-form" class="form-stack"><label>Scheduled events JSON<textarea id="calendar-json" rows="7" spellcheck="false" required placeholder="Array of events with name, UTC time, currency, impact and HTTPS source_url"></textarea></label><p class="small muted">Actual, forecast and previous must share units. High-impact events block entries from 30 minutes before to 15 minutes after.</p><button class="button secondary" type="submit">Import events</button></form></details></section>
+            <section class="pane" aria-labelledby="events-heading"><div class="pane-head"><h2 id="events-heading">Economic events</h2><span id="calendar-status" class="tag amber">Coverage unverified</span></div><p id="calendar-warning" class="small muted">An empty calendar is not proof there are no market-moving events.</p><div id="official-calendar-links" class="link-row"></div><div id="calendar-table" class="table-scroll"></div><details><summary>Import scheduled events</summary><form id="calendar-form" class="form-stack"><label>Scheduled events JSON<textarea id="calendar-json" rows="7" spellcheck="false" required placeholder="Array of events with name, UTC time, currency, impact and HTTPS source_url"></textarea></label><p class="small muted">Actual, forecast and previous must share units. High-impact events block entries from 30 minutes before to 15 minutes after.</p><button class="button secondary" type="submit">Import events</button></form></details></section>
           </section>
 
           <section id="view-agent" class="view" aria-label="Agent" hidden>
             <div class="agent-grid">
               <section class="pane agent-console" aria-labelledby="agent-heading">
-                <div class="pane-head"><h2 id="agent-heading">Agent</h2><span class="muted small">deterministic tools · no order authority</span></div>
+                <div class="pane-head"><h2 id="agent-heading">Agent</h2><span class="muted small">Deterministic tools, no order authority</span></div>
                 <form id="agent-form" class="agent-composer">
                   <label>Message Joe<textarea id="agent-message" rows="2" maxlength="2000" required placeholder="e.g. inspect risk, compare strategies, scan all pairs, or sentiment: <headline>"></textarea></label>
                   <div class="composer-row">
@@ -187,7 +187,7 @@
                 <div id="agent-result" data-ready="false" class="agent-result" hidden></div>
               </section>
               <aside class="pane" aria-labelledby="tools-heading">
-                <div class="pane-head"><h2 id="tools-heading">Tools</h2><span class="muted small">read-only</span></div>
+                <div class="pane-head"><h2 id="tools-heading">Tools</h2><span class="muted small">Read-only</span></div>
                 <dl class="tool-list">
                   <div><dt>risk_budget</dt><dd>Paper equity, saved policy, minimum-lot feasibility</dd></div>
                   <div><dt>market_status</dt><dd>Dataset provenance and indicators</dd></div>
@@ -206,12 +206,12 @@
 
           <section id="view-risk" class="view" aria-label="Risk and ledger" hidden>
             <div class="risk-grid">
-              <section class="pane" aria-labelledby="policy-heading"><div class="pane-head"><h2 id="policy-heading">Risk policy</h2><span class="muted small">enforced on the server</span></div><form id="risk-form" class="form-grid"><label>Risk per entry (%)<input name="risk_per_trade_pct" type="number" min="0.01" max="2" step="0.01" required></label><label>Daily equity loss (%)<input name="daily_loss_pct" type="number" min="0.01" max="10" step="0.01" required></label><label>Peak drawdown (%)<input name="max_drawdown_pct" type="number" min="0.01" max="30" step="0.01" required></label><label>Aggregate risk (%)<input name="max_total_risk_pct" type="number" min="0.01" max="5" step="0.01" required></label><label>Forex spread (points)<input name="max_spread_points" type="number" min="1" max="1000" step="1" required></label><label>Gold spread (USD/oz)<input name="gold_max_spread_price" type="number" min="0.01" max="10" step="0.01" required></label><label>Silver spread (USD/oz)<input name="silver_max_spread_price" type="number" min="0.001" max="5" step="0.001" required></label><label>Maximum positions<input name="max_positions" type="number" min="1" max="10" step="1" required></label><label>Quote age (seconds)<input name="max_quote_age_seconds" type="number" min="1" max="60" step="1" required></label><div class="full-span"><p class="small muted">Saving disarms the bridge. The EA's own limits can be stricter: 0.5% per entry, 2% daily loss, 8% drawdown, one position, 0.60 USD/oz gold spread.</p><button class="button primary" type="submit">Save risk policy</button><span id="risk-dirty" class="small amber-text" hidden> Unsaved changes</span></div></form></section>
-              <section class="pane" aria-labelledby="replay-heading"><div class="pane-head"><h2 id="replay-heading">Paper replay</h2><span id="automation-status" class="tag">PAUSED</span></div><p class="small muted">Automatic replay advances one historical H1 candle every two seconds. It never touches a broker account.</p><div class="action-row"><button class="button secondary" data-paper="step" type="button">Step one bar</button><button class="button primary" data-paper="toggle" type="button">Start paper replay</button></div><p id="paper-cost-summary" class="small muted separated"></p><form id="paper-reset-form" class="form-stack separated"><label>Paper starting cash (USD)<input id="paper-cash" type="number" min="1" max="100000000" step="1" value="50" required></label><button class="button secondary" type="submit">Reset paper replay</button></form><h3 class="sub-head">Emergency latch</h3><p id="stop-status" class="small muted">New entries are not locally stopped.</p><form id="stop-reset-form" class="form-stack"><label>Local stop reset phrase<input id="stop-phrase" placeholder="RESET LOCAL STOP" pattern="RESET LOCAL STOP" required autocomplete="off"></label><button class="button secondary" type="submit">Reset local stop</button></form><p class="small muted">Reset keeps automation off and the bridge disarmed; broker loss latches and uncertain orders stay.</p></section>
+              <section class="pane" aria-labelledby="policy-heading"><div class="pane-head"><h2 id="policy-heading">Risk policy</h2><span class="muted small">Enforced on the server</span></div><form id="risk-form" class="form-grid"><label>Risk per entry (%)<input name="risk_per_trade_pct" type="number" min="0.01" max="2" step="0.01" required></label><label>Daily equity loss (%)<input name="daily_loss_pct" type="number" min="0.01" max="10" step="0.01" required></label><label>Peak drawdown (%)<input name="max_drawdown_pct" type="number" min="0.01" max="30" step="0.01" required></label><label>Aggregate risk (%)<input name="max_total_risk_pct" type="number" min="0.01" max="5" step="0.01" required></label><label>Forex spread (points)<input name="max_spread_points" type="number" min="1" max="1000" step="1" required></label><label>Gold spread (USD/oz)<input name="gold_max_spread_price" type="number" min="0.01" max="10" step="0.01" required></label><label>Silver spread (USD/oz)<input name="silver_max_spread_price" type="number" min="0.001" max="5" step="0.001" required></label><label>Maximum positions<input name="max_positions" type="number" min="1" max="10" step="1" required></label><label>Quote age (seconds)<input name="max_quote_age_seconds" type="number" min="1" max="60" step="1" required></label><div class="full-span"><p class="small muted">Saving disarms the bridge. The EA's own limits can be stricter: 0.5% per entry, 2% daily loss, 8% drawdown, one position, 0.60 USD/oz gold spread.</p><button class="button primary" type="submit">Save risk policy</button><span id="risk-dirty" class="small amber-text" hidden> Unsaved changes</span></div></form></section>
+              <section class="pane" aria-labelledby="replay-heading"><div class="pane-head"><h2 id="replay-heading">Paper replay</h2><span id="automation-status" class="tag">Paused</span></div><p class="small muted">Automatic replay advances one historical H1 candle every two seconds. It never touches a broker account.</p><div class="action-row"><button class="button secondary" data-paper="step" type="button">Step one bar</button><button class="button primary" data-paper="toggle" type="button">Start paper replay</button></div><p id="paper-cost-summary" class="small muted separated"></p><form id="paper-reset-form" class="form-stack separated"><label>Paper starting cash (USD)<input id="paper-cash" type="number" min="1" max="100000000" step="1" value="50" required></label><button class="button secondary" type="submit">Reset paper replay</button></form><h3 class="sub-head">Emergency latch</h3><p id="stop-status" class="small muted">New entries are not locally stopped.</p><form id="stop-reset-form" class="form-stack"><label>Local stop reset phrase<input id="stop-phrase" placeholder="RESET LOCAL STOP" pattern="RESET LOCAL STOP" required autocomplete="off"></label><button class="button secondary" type="submit">Reset local stop</button></form><p class="small muted">Reset keeps automation off and the bridge disarmed; broker loss latches and uncertain orders stay.</p></section>
             </div>
-            <section class="pane" aria-labelledby="readiness-heading"><div class="pane-head"><h2 id="readiness-heading">Release readiness</h2><span class="tag amber">LIVE UNAVAILABLE</span></div><div id="readiness-checks" class="readiness-list"></div><p id="readiness-message" class="small muted"></p></section>
+            <section class="pane" aria-labelledby="readiness-heading"><div class="pane-head"><h2 id="readiness-heading">Release readiness</h2><span class="tag amber">Live trading unavailable</span></div><div id="readiness-checks" class="readiness-list"></div><p id="readiness-message" class="small muted"></p></section>
             <section class="pane" aria-labelledby="trades-heading"><div class="pane-head"><h2 id="trades-heading">Paper trades</h2></div><div id="paper-trades" class="table-scroll"></div></section>
-            <section class="pane" aria-labelledby="intents-heading"><div class="pane-head"><h2 id="intents-heading">Broker intents</h2><span class="muted small">durable, once only</span></div><p class="small muted">An unknown outcome blocks further entries until broker evidence reconciles it.</p><div id="intent-ledger" class="table-scroll"></div></section>
+            <section class="pane" aria-labelledby="intents-heading"><div class="pane-head"><h2 id="intents-heading">Broker intents</h2><span class="muted small">Durable, once only</span></div><p class="small muted">An unknown outcome blocks further entries until broker evidence reconciles it.</p><div id="intent-ledger" class="table-scroll"></div></section>
             <section class="pane" aria-labelledby="audit-heading"><div class="pane-head"><h2 id="audit-heading">Audit trail</h2><a class="button secondary compact" href="/api/export" download>Export research JSON</a></div><div id="audit-trail" class="table-scroll"></div></section>
           </section>
 
@@ -227,14 +227,14 @@
               </section>
               <div class="side-stack">
                 <section class="pane" aria-labelledby="key-heading"><div class="pane-head"><h2 id="key-heading">Local bridge key</h2></div><p class="small muted">Authorizes the local terminal bridge. Not a broker password; keep it out of Git and shared EA settings.</p><label>Local bridge key<input id="bridge-key" type="password" readonly placeholder="Not requested" autocomplete="off"></label><div class="action-row"><button id="reveal-key" class="button secondary" type="button">Reveal local key</button><button id="copy-key" class="button secondary" type="button" disabled>Copy key</button></div></section>
-                <section class="pane" aria-labelledby="terminal-heading"><div class="pane-head"><h2 id="terminal-heading">Observed terminal</h2><span id="bridge-mode" class="tag">DISCONNECTED</span></div><div id="observed-route" class="definition-list small"></div><div id="bridge-blockers" class="blockers"></div><form id="arm-form" class="form-stack"><label>Demo arming phrase<input id="arm-phrase" pattern="ARM DEMO" placeholder="ARM DEMO" autocomplete="off" required></label><button id="arm-demo" class="button primary" type="submit" disabled>Arm observed demo</button></form><button id="disarm-demo" class="button secondary full separated" type="button">Disarm demo entries</button><p class="small muted">Arming applies to the exact observed account, platform, server and broker symbol.</p></section>
+                <section class="pane" aria-labelledby="terminal-heading"><div class="pane-head"><h2 id="terminal-heading">Observed terminal</h2><span id="bridge-mode" class="tag">Disconnected</span></div><div id="observed-route" class="definition-list small"></div><div id="bridge-blockers" class="blockers"></div><form id="arm-form" class="form-stack"><label>Demo arming phrase<input id="arm-phrase" pattern="ARM DEMO" placeholder="ARM DEMO" autocomplete="off" required></label><button id="arm-demo" class="button primary" type="submit" disabled>Arm observed demo</button></form><button id="disarm-demo" class="button secondary full separated" type="button">Disarm demo entries</button><p class="small muted">Arming applies to the exact observed account, platform, server and broker symbol.</p></section>
               </div>
             </div>
             <p class="section-note">Terminal observations below are read-only and separate from research candles and paper cash.</p>
             <div class="integration-grid">
-              <section class="pane" aria-labelledby="bq-heading"><div class="pane-head"><h2 id="bq-heading">Broker quote</h2><span id="broker-quote-status" class="tag">NOT OBSERVED</span></div><div id="broker-quote"></div><p class="small muted">Quote age uses this browser's clock; server blockers remain authoritative.</p></section>
+              <section class="pane" aria-labelledby="bq-heading"><div class="pane-head"><h2 id="bq-heading">Broker quote</h2><span id="broker-quote-status" class="tag">Not observed</span></div><div id="broker-quote"></div><p class="small muted">Quote age uses this browser's clock; server blockers remain authoritative.</p></section>
               <section class="pane" aria-labelledby="bc-heading"><div class="pane-head"><h2 id="bc-heading">Broker contract</h2></div><div id="broker-contract"></div><p class="small muted">Margin and tick value are snapshot estimates in the reported currency.</p></section>
-              <section class="pane" aria-labelledby="cap-heading"><div class="pane-head"><h2 id="cap-heading">Capital &amp; loss protection</h2><span id="broker-loss-status" class="tag">NOT OBSERVED</span></div><div id="broker-capital"></div><p class="small muted">Baselines start at observed capital; deposits and withdrawals can distort them. Paper resets do not clear broker loss locks.</p></section>
+              <section class="pane" aria-labelledby="cap-heading"><div class="pane-head"><h2 id="cap-heading">Capital &amp; loss protection</h2><span id="broker-loss-status" class="tag">Not observed</span></div><div id="broker-capital"></div><p class="small muted">Baselines start at observed capital; deposits and withdrawals can distort them. Paper resets do not clear broker loss locks.</p></section>
               <section class="pane" aria-labelledby="pos-heading"><div class="pane-head"><h2 id="pos-heading">Broker positions</h2></div><div id="broker-positions" class="table-scroll" tabindex="0" role="region" aria-label="Observed broker positions table"></div><p class="small muted">Includes manual and EA positions. JoeFX does not close positions.</p></section>
             </div>
           </section>
@@ -246,9 +246,9 @@
       <span id="stream-status" class="stream-status" data-live="false" role="status" aria-atomic="true" title="Server-Sent Events stream; falls back to polling"><i aria-hidden="true"></i><span class="sr-only">Data stream: </span><span id="stream-status-text">Connecting</span></span>
       <span id="local-status" class="status-label"><i class="status-dot" aria-hidden="true"></i>Connecting</span>
       <span id="terminal-status" class="status-item">Terminal disconnected</span>
-      <div id="live-quote" class="status-item tape-quote" data-empty="true"><strong id="live-quote-symbol">—</strong><span>BID <b id="live-quote-bid">—</b></span><span>ASK <b id="live-quote-ask">—</b></span><span id="live-quote-meta" class="tape-meta">no terminal quote</span></div>
+      <div id="live-quote" class="status-item tape-quote" data-empty="true"><strong id="live-quote-symbol">—</strong><span>Bid <b id="live-quote-bid">—</b></span><span>Ask <b id="live-quote-ask">—</b></span><span id="live-quote-meta" class="tape-meta">no terminal quote</span></div>
       <span id="live-replay" class="status-item status-events">Waiting for replay, scan or terminal events</span>
-      <span id="footer-scope" class="status-item status-scope">Local · paper and armed demo only · no live orders</span>
+      <span id="footer-scope" class="status-item status-scope">Local app: paper replay and armed demo only, no live orders</span>
       <span id="last-sync" class="status-item">Waiting for state</span>
     </footer>
   </div>
@@ -265,7 +265,7 @@
     <form method="dialog" class="palette-form">
       <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Go to a view, instrument or action" placeholder="Go to a view, instrument or action" autocomplete="off" spellcheck="false">
       <ul id="palette-list" role="listbox" aria-label="Results"></ul>
-      <p class="palette-hint small muted"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close</p>
+      <p class="palette-hint small muted"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to run, <kbd>Esc</kbd> to close</p>
     </form>
   </dialog>
 </body>

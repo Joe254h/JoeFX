@@ -6,9 +6,9 @@ function svgNode(name, attrs = {}, content = '') {
   if (content) element.textContent = content;
   return element;
 }
-// Roles: up/down = candle direction only; ema20/ema50/rsi = their series only; cursor = replay position (signal).
-const colors = {grid:'#eceef1', rule:'#d5d9de', muted:'#676e78', text:'#0f1216', up:'#08784a', down:'#c42b3b', ema20:'#0f1216', ema50:'#2f62b3', rsi:'#7a4fa3', cursor:'#ff5b14', fill:'#eef0f3', label:'#0f1216', labelText:'#ffffff'};
-const MONO = "'IBM Plex Mono',ui-monospace,Consolas,monospace";
+// Roles: up/down = candle direction only; ema20/ema50/rsi = their series only; cursor = replay position (bullion accent).
+const colors = {grid:'#e9edf1', rule:'#d3d9e0', muted:'#5b6573', text:'#1b2738', up:'#0b7a4b', down:'#c0362c', ema20:'#1b2738', ema50:'#8a94a3', rsi:'#3f4a5a', cursor:'#a8790f', fill:'#eef1f4', band:'#1b2738', label:'#1b2738', labelText:'#ffffff'};
+const MONO = "Archivo,system-ui,sans-serif";  // chart labels use the UI face (tabular figures), not monospace
 function frame(target, height, label) {
   const width = Math.max(220, target.clientWidth), svg = svgNode('svg', {viewBox:`0 0 ${width} ${height}`, 'aria-hidden':'true'});
   target.setAttribute('aria-label', label); target.replaceChildren(svg);
@@ -23,7 +23,7 @@ function legend(bar, row, prior, digits, show) {
   const item=(label,value,cls='')=>{const span=document.createElement('span');if(cls)span.className=cls;span.append(`${label} `);const b=document.createElement('b');b.textContent=value;span.append(b);return span;};
   const change=prior?(bar.close/prior.close-1)*100:null;
   const parts=[item('',`${fmtTime(bar.time)} UTC`),item('O',number(bar.open,digits)),item('H',number(bar.high,digits)),item('L',number(bar.low,digits)),item('C',number(bar.close,digits))];
-  if(change!=null){const span=item('',`${change>=0?'+':''}${number(change,2)}%`);span.querySelector('b').className=change<0?'negative':'positive';parts.push(span);}
+  if(change!=null){const span=item('',`${change>=0?'+':'−'}${number(Math.abs(change),2)}%`);span.querySelector('b').className=change<0?'negative':'positive';parts.push(span);}
   if(show.ema20&&Number.isFinite(row?.ema20))parts.push(item('EMA20',number(row.ema20,digits),'k-ema20'));
   if(show.ema50&&Number.isFinite(row?.ema50))parts.push(item('EMA50',number(row.ema50,digits),'k-ema50'));
   if(show.rsi&&Number.isFinite(row?.rsi14))parts.push(item('RSI',number(row.rsi14,1),'k-rsi'));
@@ -117,8 +117,8 @@ export function priceChart(state, range = 60, follow = false, show = {ema20:true
     else if(event.key==='Escape'){reset();}
   };
   target.onblur=reset;
-  text('chart-context',`${follow?'Replay window':'History'} · ${bars.length} of ${all.length} bars · replay cursor ${cursor}/${all.length}${ci<0?' (outside this window)':''} · ${state.market.source.kind==='synthetic'?'synthetic sample, not a live quote':'verify bid data and UTC provenance'}`);
-  table('ohlc-table','Latest dataset candles · UTC',[{label:'Time',value:b=>date(b.time,true)},{label:'Open',value:b=>number(b.open,digits)},{label:'High',value:b=>number(b.high,digits)},{label:'Low',value:b=>number(b.low,digits)},{label:'Close',value:b=>number(b.close,digits)}],bars.slice(-6));
+  text('chart-context',`${follow?'Replay window':'History'}: ${bars.length} of ${all.length} bars, replay cursor at ${cursor}${ci<0?' (outside this window)':''}. ${state.market.source.kind==='synthetic'?'Synthetic sample, not a live quote.':'Verify bid data and UTC provenance.'}`);
+  table('ohlc-table','Latest dataset candles (UTC)',[{label:'Time',value:b=>date(b.time,true)},{label:'Open',value:b=>number(b.open,digits)},{label:'High',value:b=>number(b.high,digits)},{label:'Low',value:b=>number(b.low,digits)},{label:'Close',value:b=>number(b.close,digits)}],bars.slice(-6));
 }
 export function forecastChart(state) {
   const target=document.getElementById('forecast-chart'),f=state.forecast;
@@ -131,11 +131,11 @@ export function forecastChart(state) {
   const x=i=>left+pw*i/Math.max(1,total-1),y=v=>top+(max-v)/(max-min)*ph;
   for(let i=0;i<4;i++){const v=min+(max-min)*i/3;svg.append(svgNode('line',{x1:left,y1:y(v),x2:width-right,y2:y(v),stroke:colors.grid}));svg.append(svgNode('text',{x:width-right+8,y:y(v)+4,fill:colors.muted,'font-size':10,'font-family':MONO},number(v,digits)));}
   const n=history.length,band=[...f.path.map((p,i)=>`${x(n+i)},${y(p.p90)}`),...[...f.path].reverse().map((p,i)=>`${x(n+f.path.length-1-i)},${y(p.p10)}`)];
-  svg.append(svgNode('polygon',{points:`${x(n-1)},${y(history.at(-1).close)} ${band.join(' ')}`,fill:'#3567b8',opacity:.14}));
+  svg.append(svgNode('polygon',{points:`${x(n-1)},${y(history.at(-1).close)} ${band.join(' ')}`,fill:colors.band,opacity:.08}));
   svg.append(svgNode('polyline',{points:history.map((b,i)=>`${x(i)},${y(b.close)}`).join(' '),fill:'none',stroke:colors.text,'stroke-width':1.4}));
-  svg.append(svgNode('polyline',{points:[`${x(n-1)},${y(history.at(-1).close)}`,...f.path.map((p,i)=>`${x(n+i)},${y(p.median)}`)].join(' '),fill:'none',stroke:colors.ema50,'stroke-width':1.6,'stroke-dasharray':'4 3'}));
+  svg.append(svgNode('polyline',{points:[`${x(n-1)},${y(history.at(-1).close)}`,...f.path.map((p,i)=>`${x(n+i)},${y(p.median)}`)].join(' '),fill:'none',stroke:colors.text,'stroke-width':1.6,'stroke-dasharray':'4 3'}));
   svg.append(svgNode('line',{x1:x(n-1),y1:top,x2:x(n-1),y2:h-bottom,stroke:colors.muted,'stroke-dasharray':'2 3'}));
-  svg.append(svgNode('text',{x:x(n-1)+4,y:h-8,fill:colors.muted,'font-size':10,'font-family':MONO},'forecast →'));
+  svg.append(svgNode('text',{x:x(n-1)+4,y:h-8,fill:colors.muted,'font-size':10,'font-family':MONO},'forecast'));
 }
 export function equityChart(curve) {
   const target=document.getElementById('equity-chart'); if(!target.clientWidth || !curve?.length)return;

@@ -57,3 +57,29 @@ export function shortDetail(value, length = 150) {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
   return raw && raw.length > length ? raw.slice(0, length) + '…' : raw || '—';
 }
+export const cap = value => { const s = String(value ?? ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+// Dealer quote: big figure small, the two pip digits large, the pipette raised
+// (EURUSD 1.08|43|3, USDJPY 149.|97|0). Digits are split by the instrument's
+// pip size, not by string position, so 4- and 2-digit imports work too. Metals
+// (no pip size) show whole dollars large and the fraction small. textContent
+// stays the plain formatted number.
+export function dealerQuote(value, digits, pipSize) {
+  const formatted = number(value, digits), fragment = document.createDocumentFragment();
+  const dot = formatted.indexOf('.');
+  if (formatted === '—') { fragment.append(formatted); return fragment; }
+  if (pipSize && dot >= 0) {
+    const pipDecimals = Math.round(-Math.log10(pipSize)), end = dot + pipDecimals + 1, start = end - 2;
+    if (pipDecimals >= 2 && end <= formatted.length) {
+      fragment.append(node('span', formatted.slice(0, start), 'q-big'), node('span', formatted.slice(start, end), 'q-pips'));
+      if (end < formatted.length) fragment.append(node('sup', formatted.slice(end), 'q-pipette'));
+      return fragment;
+    }
+  }
+  if (!pipSize && dot >= 0) {
+    fragment.append(node('span', formatted.slice(0, dot), 'q-pips'), node('span', formatted.slice(dot), 'q-big'));
+    return fragment;
+  }
+  fragment.append(node('span', formatted, 'q-pips'));
+  return fragment;
+}
