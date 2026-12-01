@@ -119,6 +119,7 @@ test that fails on the old code.
 | 21 | Each push to the PR branch ran CI twice | Runs 3 (push) and 4 (pull_request) for the same commit; every check appeared twice on the PR | `8c279d3` push trigger for `main` only |
 | 22 | Browser fixture checks failing since the instrument registry | `--observations-only`: gold costs shown as 0.400 USD/oz and an outdated unit label expectation; the mode had not been rerun after `612124d` | `9d155e0` costs show the decimals they need; expectation follows the registry wording |
 | 23 | Position size and scanner understated the binding risk limit | With daily loss at 0.3% and per-entry risk at 0.5%, the size tool reported 0.5% and too little equity for a minimum lot; the scanner overstated the budget. Lot sizes were right (they come from `evaluate_risk`) | `4e60f02` lowest of per-entry, aggregate, daily-loss and drawdown limits |
+| 24 | Keyboard focus lost after the open dialog | Intermittent browser failure: a stream event redrew the watchlist while the confirmation was open, so Cancel returned focus to a detached row and Enter did nothing | `1c82df6` focus goes back to the row for that symbol; the test forces a redraw during the dialog |
 
 Terminal redesign (same day): the user judged the UI AI-generated. Removed the
 page slogans, aphorisms, arrows, pill badges, info boxes and giant figures, and
@@ -126,6 +127,14 @@ rebuilt it as a research terminal: watchlist with provenance beside every price,
 instrument bar, chart with RSI pane and keyboard crosshair, a read-only position
 size computed through `evaluate_risk` (`GET /api/size`), a status bar and a
 command palette. See [BROWSER_QA.md](BROWSER_QA.md) for the browser results.
+
+Visual identity (1 December): the remaining template tells were removed: all-caps
+labels, middle-dot meta strings in the chrome, monospace for small labels, a dark
+monospace status band and an orange accent. The app now uses Archivo alone, with
+its width axis (wide wordmark, semi-condensed tables, condensed quotes), a
+blue-black ink and a bullion accent for marks only. Prices are set as dealer
+quotes, big figure small, pips large, pipette raised, with provenance attached
+to every price. Warnings are caution chips, status words are sentence case.
 
 Also added: an upgrade test from a real v1 database, a route sweep (every `/api` route,
 malformed input, asserting requests reach handlers), seeded valid-operation fuzzing,

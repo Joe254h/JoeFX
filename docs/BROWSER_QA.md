@@ -36,6 +36,8 @@ The UI was rebuilt as a research terminal (watchlist rail, instrument bar, chart
 - `browser_multitab.cjs`: passes.
 - All views: 0 axe WCAG 2.1 A/AA violations and no horizontal overflow at 320, 768, 1024 and 1440 px.
 
+Visual identity pass (1 December): status words are now sentence case, so four assertions changed case only (for example `Not installed`, `Loss lock latched`). The watchlist check also forces a stream redraw while the open dialog is showing and asserts focus returns to the row (defect 24). Smoke 22/22 in three consecutive runs, fixture mode 11/11, multi-tab and hosted rehearsal pass, 0 axe violations.
+
 With the container's preinstalled browser: `JOEFX_BROWSER_CHANNEL=chromium PLAYWRIGHT_MODULE="$(npm root -g)/playwright" node tests/browser_smoke.cjs`.
 
 ## Reproduce
