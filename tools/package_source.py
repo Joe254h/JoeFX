@@ -10,7 +10,7 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {'.git', '.venv', '.runtime', '.pytest_cache', '__pycache__',
+SKIP_DIRS = {'.git', '.venv', '.tooling-venv', '.runtime', '.pytest_cache', '__pycache__',
              'node_modules', 'test-results', 'htmlcov', '.mypy_cache', '.ruff_cache'}
 SOURCE_EXTENSIONS = {'.py', '.js', '.mjs', '.cjs', '.html', '.css', '.svg', '.md',
                      '.txt', '.json', '.ps1', '.cmd', '.mq4', '.mq5', '.mqh',
