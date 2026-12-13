@@ -4,6 +4,18 @@ An original, free, local trading research workbench for **30 instruments** — a
 
 ![JoeFX overview](docs/screenshots/overview-desktop.png)
 
+### December research-desk update
+
+The interface now has persistent workspace navigation, a larger analytical
+chart, a UTC clock, dataset coverage and an explicit quote-freshness summary.
+Streaming connection status stays separate from synthetic or imported history.
+The optional read-only MCP adapter exposes research context to compatible
+assistants without granting order authority.
+
+See [skills and connections](docs/TOOLING.md) for setup and actual integration
+status, and the [December work report](docs/DECEMBER_REPORT.md) for changes,
+reasons, test evidence and outstanding operator checks.
+
 **This release does not place real-account trades.** See [real-money readiness](docs/REAL_MONEY_READINESS.md) for what would have to be true first. Software tests, compilation and synthetic replay cannot certify profitable or unattended real-money operation. Broker demo execution and independent strategy validation remain necessary. The application shows those missing checks explicitly.
 
 ## Start on Windows

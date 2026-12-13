@@ -63,7 +63,7 @@ let browser;
     await reload();
     await check('Read-only observed quote, real contract units, capital and positions render',async()=>{
       const quote=await page.locator('#broker-quote').textContent(),contract=await page.locator('#broker-contract').textContent(),capital=await page.locator('#broker-capital').textContent(),positions=await page.locator('#broker-positions').textContent();
-      for(const value of ['XAUUSD.pro','3,021.125','3,021.685','0.560 USD / troy ounce','2026'])assert.ok(quote.includes(value),value);
+      for(const value of ['XAUUSD.pro','3,021.125','3,021.685','0.560 USD per troy ounce','2026'])assert.ok(quote.includes(value),value);
       assert.ok(quote.includes(new Date(fixture.bridge.quote.time).toISOString()),'Actual quote UTC timestamp retains seconds');
       for(const value of ['0.01','1.2300 EUR','0.02 / 0.01 / 30 lots','50 points / 0.050 price','1,748.37 EUR'])assert.ok(contract.includes(value),value);
       for(const value of ['88.00 EUR','90.00 EUR','77.00 EUR','95.00 EUR','Positive equity initialized'])assert.ok(capital.includes(value),value);
@@ -96,7 +96,7 @@ let browser;
     });
     await check('Stored paper cost assumptions distinguish gold and forex from Lab',async()=>{
       await nav('Risk & ledger');let summary=await page.locator('#paper-cost-summary').textContent();
-      assert.ok(summary.includes('0.40 USD/oz'));assert.ok(summary.includes('0.05 USD/oz per leg'));assert.ok(summary.includes('$7.00 per lot round trip'));assert.ok(summary.includes('independent of editable Strategy lab'));
+      assert.ok(summary.includes('0.400 USD/oz'));assert.ok(summary.includes('0.050 USD/oz per leg'));assert.ok(summary.includes('$7.00 per lot round trip'));assert.ok(summary.includes('independent of editable Strategy lab'));
       fixture.paper.symbol='EURUSD';fixture.paper.costs={spread_price:.00012,slippage_price:.00003,spread_pips:1.2,slippage_pips:.3,commission_per_lot:7};
       await page.reload({waitUntil:'networkidle'});await nav('Risk & ledger');summary=await page.locator('#paper-cost-summary').textContent();
       assert.ok(summary.includes('1.20 pips'));assert.ok(summary.includes('0.30 pips per leg'));
@@ -256,7 +256,8 @@ let browser;
     if(!status.available){
       assert.equal(await page.locator('#forecast-status').textContent(),'NOT INSTALLED');
       assert.ok(await page.locator('#forecast-run').isDisabled() && await page.locator('#forecast-evaluate').isDisabled());
-      assert.match(await page.locator('#forecast-headline').textContent(),/Missing: .*requirements-forecast/);
+      assert.match(await page.locator('#forecast-headline').textContent(),/Forecast engine unavailable/);
+      assert.match(await page.locator('#forecast-setup').textContent(),/Missing: .*requirements-forecast/);
     } else {
       assert.ok(!(await page.locator('#forecast-run').isDisabled()));
     }

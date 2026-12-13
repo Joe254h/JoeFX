@@ -1,23 +1,43 @@
-# JoeFX interface direction
+# JoeFX research desk design
 
-An original trading workbench: a quiet charcoal canvas, compact navigation rail, warm off-white typography, teal market traces, amber risk signals, and clear red stop controls. Use system fonts, tabular money, thin borders, generous space around the chart, and aligned dense tables. No external fonts, trackers, CDNs, or paid UI kits.
+Updated 13 December 2026. This direction supersedes the original dark-canvas proposal.
 
-Reference principles, not copied layouts/assets: [TradingView Lightweight Charts](https://tradingview.github.io/lightweight-charts/) for legible time/price scales and crosshair context; [Grafana OSS](https://grafana.com/oss/grafana/) for operational status and traceability. The application uses its own SVG chart implementation, not either product's source or branding.
+## Audience and task
 
-At wide sizes the chart and decision context share the main workspace. At 768px the navigation collapses and sections stack; at 320px forms remain usable without page overflow. Tables scroll within their own region. Explicit labels accompany every state/color. Respect reduced motion and visible keyboard focus. Never label sample data live, or present a heuristic headline score as a forecast.
+An operator needs to distinguish research history, simulated cash, terminal observations and demo execution permissions while comparing a strategy. The chart and its evidence are the primary content. Navigation, source and freshness should be legible without searching through settings.
 
-A successful workflow is: inspect provenance and risk budget, test a strategy with visible costs, review the agent's tool trace, optionally import broker data, then connect an observation-only terminal. Demo arming is a separate, explicit operator action. The interface shows an honest disconnected or unvalidated state until evidence exists.
+## Visual system
 
-## Screen contract (continued 19 November 2026)
+- Workspace: cool slate `#edf1f6`; analytical surfaces: white `#ffffff`.
+- Primary text and actions: navy `#182b43`; supporting text: `#53647b`.
+- Active navigation and stream connection: blue `#285cc4`.
+- Gains and accepted states: green; losses and blocked states: red. The emergency stop retains its dedicated danger role. Status also has text, so color is never the only explanation.
+- Typography: bundled IBM Plex Sans for the interface and figures, IBM Plex Mono for exact prices, time and tabular evidence. No remote fonts or paid UI kit.
+- A 196px navigation rail, a compact masthead and a single dark event tape frame the white research surfaces. Small radii distinguish controls from larger panels. No gradients, decorative shadows or automatic entrance animation.
 
-The primary screen is an operational workbench, not a marketing landing page. A narrow desktop rail identifies JoeFX and contains Overview, Strategy lab, News & events, Agent, Risk & ledger, and Integrations. A compact top bar shows local server status, selected instrument, terminal observation state and an always-available stop. Use a gold accent for XAUUSD identification while retaining teal for market traces; gains/losses also have signed text.
+```text
+Brand / workspace                       Stream / server / emergency stop
+Terminal quote observation              Actual stream events
+Navigation | Page title                         Dataset provenance
+           | Active research / broker quote age / manage data
+           | Paper equity / risk budget / replay / exposure
+           | Historical price chart             Decision context
+           | Optional forecast and baseline evaluation
+           | Recorded activity
+```
 
-Overview: four compact figures (paper equity, nominal risk budget, replay progress, open paper exposure), a large labelled price chart, a decision/context column and a recent activity table. Chart context must distinguish the full research dataset from the replay cursor. Price precision and units come from the selected instrument/spec. Display a visible synthetic/CSV/terminal provenance label with the dataset date. No invented prices, profits, confidence scores or connection states.
+The previous all-white sheet did not sufficiently separate navigation, research context and results. The revised system uses workspace depth and alignment rather than decorative graphics. The compact figures remain a single strip rather than four oversized independent cards. The research chart is the strongest visual element.
 
-Strategy lab: a real symbol-aware cost form, strategy selection, sample/CSV/terminal import controls, labelled equity curve, trade metrics, holdout/forward windows and explicit assumptions. EURUSD uses pip inputs; XAUUSD uses USD/oz price costs. Changing instrument or candidate starts a separate paper experiment. No action claims to fund an account.
+## Data and interaction
 
-News: source status and refresh time, searchable/filterable headline list with safe publisher links, headline analysis form, official-calendar references and event import with provenance. Agent: a concise prompt composer, useful example commands and expandable actual tool traces. Risk/ledger: editable server policy with units, paper controls, order intent/audit tables and readiness evidence. Integrations: complete source ZIP downloads, one active route, platform-specific setup, masked local bridge key and explicit demo identity/arm controls. The default disconnected state should be useful, not a broken-looking panel.
+The page shows active instrument, H1 timeframe, bar count, source and final dataset timestamp. Historical candles remain historical when the application stream is connected. The stream label says **Streaming**, not a claim that the price chart is live.
 
-Use labelled fields and status messages, keyboard-visible focus, native form validation, loading/disabled states and a retryable error surface. Render external text using textContent. Do not replace a form while a user is typing during background polling. Keep refreshes quiet for assistive technology. Poll state only while the page is visible and avoid automatic mutation retries after uncertain network outcomes.
+The quote summary distinguishes not connected, recent quote, stale quote and an unverified timestamp. Freshness updates locally each second while visible, respects a stricter configured limit and never exceeds the native 15-second ceiling. This is a browser observation; server risk checks remain authoritative. The UTC clock is a quiet time element, not a constantly announced live region.
 
-Test every primary view at 320, 768, 1024 and 1440 pixels, with no body overflow; tables can scroll within their own regions. Chart SVG dimensions must follow the actual container so mobile labels remain readable. Support keyboard chart zoom/range controls and a textual latest-price summary. Respect reduced motion. External fonts/assets, decorative heroes, purple gradients and uniformly oversized card grids are out of scope.
+Manage research data opens the real Strategy lab. All existing import, replay, scanner, backtest, risk and integration controls retain their actual handlers. No invented market activity, confidence score or profit figure is introduced. Empty optional forecast charts collapse; setup commands sit inside a disclosure instead of occupying the main message.
+
+On smaller screens the rail becomes a scrollable navigation row, analytical columns stack, tables scroll inside their labelled regions and controls remain keyboard accessible. Focus outlines and reduced-motion preferences remain supported. Source text is rendered literally.
+
+## Verification
+
+Test all seven views at 320, 768, 1024 and 1440px. Use the existing browser workflow suite, the read-only broker fixtures and the desk freshness checks. Inspect actual screenshots after automated checks; axe scans cover only automated accessibility rules, not a complete accessibility audit. Current evidence and remaining limits are in DECEMBER_REPORT.md.

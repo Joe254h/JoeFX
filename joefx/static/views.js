@@ -225,7 +225,8 @@ export function renderForecast(state) {
   for(const id of ['forecast-run','forecast-evaluate'])$('#'+id).disabled=!available;
   if(!available){
     text('forecast-status','NOT INSTALLED');$('#forecast-status').className='tag';
-    text('forecast-headline',`Optional. Missing: ${status?.missing?.join(', ')||'unknown'}. ${status?.install||''}`);
+    text('forecast-headline','Forecast engine unavailable on this computer. Research, backtests and paper replay remain available.');
+    text('forecast-setup',`Missing: ${status?.missing?.join(', ')||'unknown'}. ${status?.install||''}`);
     table('forecast-steps','Forecast',[],[],'Kronos is free and open-weights (MIT). It runs on CPU once PyTorch is installed.');
     text('forecast-warning','Forecasts are research output with no order authority.');definitions('forecast-eval',[]);return;
   }

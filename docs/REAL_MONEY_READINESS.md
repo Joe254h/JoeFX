@@ -1,5 +1,23 @@
 # Real-money readiness — status on 20 November 2026
 
+## Update: 13 December 2026
+
+The November table below is historical. A fresh Windows Python 3.13 baseline
+ran **249 tests successfully**, with two optional dependency modules skipped.
+MT5 was compiled again locally with **0 errors and 0 warnings**. Current change
+validation is recorded in [DECEMBER_REPORT.md](DECEMBER_REPORT.md).
+
+The latest inspected Actions run is still blocked before any job step. Its
+failure annotation explicitly says recent account payments failed or the
+spending limit needs to be increased. The account owner must review GitHub
+Settings → Billing & plans. No billing change was made by this work.
+
+These checks do not satisfy broker demo acceptance, independent strategy
+evidence, trained-model evaluation or a separately reviewed live release.
+Real-account entries remain unavailable.
+
+## Historical November assessment
+
 **Verdict: not ready. This release cannot place real-account orders, by design.**
 Both the server (`service.py`: "Live execution is unavailable in this research
 release") and the EA (`JoeFXCommon.mqh`: "Real/contest account execution is
