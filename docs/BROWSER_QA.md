@@ -62,3 +62,24 @@ Run this read-only fixture check with:
 ```powershell
 npm run test:browser -- --observations-only
 ```
+
+
+## December 13 verification
+
+The redesigned research desk passed 18 full workflow groups on Windows with
+Edge 159.0.4402.55: all seven views at four widths (28 combinations), seven
+zero-violation WCAG-tag axe scans and no unhandled JavaScript exceptions.
+The read-only broker fixture mode passed 11 groups, 56 view/width combinations
+and fourteen zero-violation scans. The fixture assertions were updated to the
+existing canonical gold units and three-decimal cost formatting.
+
+`node tests/desk_status.cjs` checks seven freshness cases. The additional
+`node tests/browser_desk.cjs` verifies source, quote state, UTC time and real
+navigation using browser-only fixtures without POSTs. The multi-tab suite now
+accepts `JOEFX_BROWSER_CHANNEL=msedge` locally and waits for the replacement
+stream response before generating the handover event, with explicit action
+response checks. Chromium remains its CI default.
+
+Use a fresh isolated runtime for the multi-tab suite. For SkillSpector use a
+separate tooling environment. Screenshots show synthetic history and simulated
+QA cash. See DECEMBER_REPORT.md for commands, scope and remaining limits.

@@ -1,8 +1,11 @@
 import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
 import {priceChart,equityChart,forecastChart} from './charts.js';
+import {renderDesk,renderClock} from './desk.js';
 
 let state=null,csrf='',hosted=false,range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
+renderClock();
+setInterval(()=>{if(!document.hidden){renderClock();if(state)renderDesk(state);}},1000);
 const views={overview:['Market overview','Research, risk and execution context in one place.'],lab:['Strategy lab','Measure a frozen baseline, its costs and the assumptions behind the result.'],scanner:['Instrument scanner','Every dataset in the library on one board: data quality first, then setups, then whether the account can afford them.'],news:['News & events','Source-linked headlines and scheduled risk, with uncertainty in view.'],agent:['Agent workspace','Bounded tools, visible evidence and a clear authority boundary.'],risk:['Risk & ledger','Account for decisions, inspect vetoes and control the local experiment.'],integrations:['MetaTrader integrations','Observe first. Explicitly arm a matching USD demo route when ready.']};
 
 async function bootstrap() {
@@ -39,6 +42,7 @@ async function refresh() {
   if(serial!==requestSerial)return;
   const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
   renderState(state,range,follow,previous);renderScanner(state,lastScan);
+  renderDesk(state);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
   redrawCharts();
 }
@@ -192,7 +196,7 @@ let stream=null,streamLive=false,refreshTimer=null,lastRefreshAt=0;
 const STREAM_LOCK='joefx-live-stream',channel=('BroadcastChannel' in window)?new BroadcastChannel(STREAM_LOCK):null;
 let streamOwner=false,streamStarted=false,lastShared=0;
 function setLive(live,label) {
-  const next=label||(live?'Live':'Polling'),element=$('#stream-status');streamLive=live;
+  const next=label||(live?'Streaming':'Polling'),element=$('#stream-status');streamLive=live;
   if(streamOwner)channel?.postMessage({type:'_status',live,label:next});
   if(!element)return;
   element.dataset.live=String(live);
@@ -273,6 +277,7 @@ function startStream() {
 const HOSTED_POLL_MS=15000;
 function showHosted() {
   $('#hosted-notice').hidden=false;text('brand-scope','Hosted research demo · temporary state');
+  text('sidebar-scope','Hosted research preview. Temporary state; terminal observation and demo arming are unavailable.');
   text('footer-scope','Hosted research demo · paper replay only · no terminal, no demo arming, no live-account orders');
   setLive(false,'Polling');
 }

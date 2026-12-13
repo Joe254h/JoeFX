@@ -102,7 +102,8 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements-dev.txt -c constraints.txt
       - run: for f in joefx/static/*.js tests/*.cjs; do node --check "$f"; done
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node tests/desk_status.cjs
       - run: npx playwright install --with-deps chromium
       - name: Start JoeFX on isolated data
         run: |
@@ -113,6 +114,9 @@ jobs:
         env:
           JOEFX_BROWSER_CHANNEL: chromium
           JOEFX_BROWSER_ARTIFACTS: ${{ runner.temp }}/browser
+      - run: node tests/browser_desk.cjs
+        env:
+          JOEFX_BROWSER_CHANNEL: chromium
       - name: Multi-tab check on fresh data (one shared stream; stop works from any tab)
         run: |
           pkill -f "python -m joefx" || true; sleep 1
@@ -127,3 +131,15 @@ jobs:
           path: |
             ${{ runner.temp }}/browser
             ${{ runner.temp }}/server.log
+
+  mcp:
+    name: Read-only MCP protocol and privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-dev.txt -r requirements-mcp.txt -c constraints.txt
+      - run: python -m pytest -q tests/test_mcp_server.py tests/test_research_context.py

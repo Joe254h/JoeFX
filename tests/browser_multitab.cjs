@@ -3,7 +3,7 @@
  * tab, including Emergency stop, could reach the server. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const base=process.env.JOEFX_BROWSER_URL||'http://127.0.0.1:8765';
 (async()=>{
-  const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1200,height:800}});const pages=[];let ok=true;
+  const browser=await chromium.launch({channel:process.env.JOEFX_BROWSER_CHANNEL||'chromium'});const context=await browser.newContext({viewport:{width:1200,height:800}});const pages=[];let ok=true;
   const fail=m=>{ok=false;console.log('FAIL:',m);};
   for(let i=1;i<=8;i++){const p=await context.newPage();pages.push(p);const t=Date.now();
     try{await p.goto(base+'/#overview',{timeout:10000});await p.waitForSelector('#panels:not([hidden])',{timeout:10000});
@@ -17,10 +17,12 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const base
   await p3.waitForSelector('#feedback:not([hidden])',{timeout:8000});const kind=await p3.getAttribute('#feedback','data-kind');
   console.log('emergency stop from tab 3:',kind,'|',(await p3.textContent('#feedback')).slice(0,60)); if(kind==='error')fail('stop failed');
   // Hand-over: close the first tab (stream owner); remaining tabs must still receive events.
+  const replacementStream=pages[1].waitForResponse(r=>new URL(r.url()).pathname==='/api/stream'&&r.status()===200,{timeout:10000});
   await pages[0].close();
-  await pages[5].waitForTimeout(1500);
+  await replacementStream;
   const before=await pages[5].textContent('#live-replay');
-  await pages[3].evaluate(async()=>{const csrf=(await (await fetch('/api/bootstrap')).json()).csrf_token;await fetch('/api/emergency-reset',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({confirmation:'RESET LOCAL STOP'})});await fetch('/api/paper/step',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});});
+  const responses=await pages[3].evaluate(async()=>{const csrf=(await (await fetch('/api/bootstrap')).json()).csrf_token;const reset=await fetch('/api/emergency-reset',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({confirmation:'RESET LOCAL STOP'})});const step=await fetch('/api/paper/step',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});return {reset:reset.status,step:step.status,result:await step.json()};});
+  console.log('hand-over actions:',responses);if(responses.reset!==200||responses.step!==200)fail('hand-over actions were rejected');
   try{await pages[5].waitForFunction(b=>document.querySelector('#live-replay').textContent!==b&&document.querySelector('#live-replay').textContent.includes('replay'),before,{timeout:8000});
       console.log('after closing the owner tab, tab 6 received:',await pages[5].textContent('#live-replay'));}catch(e){fail('no events after hand-over');}
   // Throttled timers: a follower whose clock jumps past the 30 s silence threshold must ask the
@@ -30,6 +32,6 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const base
   await follower.waitForFunction(()=>document.querySelector('#stream-status').dataset.live==='true',null,{timeout:8000}).catch(()=>{});
   await follower.clock.fastForward(40000);await follower.waitForTimeout(500);await follower.clock.fastForward(4000);await follower.waitForTimeout(300);
   const after=await follower.evaluate(()=>document.querySelector('#stream-status-text').textContent);
-  console.log('follower after a 44 s clock jump:',after); if(after!=='Live')fail('follower flapped to '+after+' while the owner was alive');
+  console.log('follower after a 44 s clock jump:',after); if(after!=='Streaming')fail('follower flapped to '+after+' while the owner was alive');
   console.log(ok?'ALL CHECKS PASSED':'CHECKS FAILED');await browser.close();process.exit(ok?0:1);
 })();
