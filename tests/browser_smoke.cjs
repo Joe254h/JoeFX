@@ -183,7 +183,7 @@ let browser;
     await page.getByText('Import scheduled events', {exact:true}).click();
     await page.getByLabel('Scheduled events JSON',{exact:true}).fill(JSON.stringify([{name:'QA inflation release',time:'2026-11-01T13:30:00Z',currency:'USD',impact:'high',actual:3,forecast:4,previous:4.2,source_url:'https://www.bls.gov/schedule/'}]));
     await page.getByRole('button', {name: 'Import events', exact: true}).click();
-    await page.getByText('QA inflation release', {exact:true}).waitFor();
+    await page.locator('#calendar-table').getByText('QA inflation release', {exact:true}).waitFor();
     assert.equal((await state()).calendar.events[0].surprise, -1);
   });
   await check('Bad CSV produces useful error and does not replace dataset', async () => {
@@ -252,6 +252,7 @@ let browser;
   await check('Kronos panel shows install guidance or a ready model, never a dead control', async () => {
     await nav('Overview');
     const status=(await state()).forecast_status;
+    await page.getByRole('tab',{name:'Forecasts',exact:true}).click();
     await page.locator('#forecast-status').waitFor();
     if(!status.available){
       assert.equal(await page.locator('#forecast-status').textContent(),'NOT INSTALLED');

@@ -45,7 +45,7 @@ Vetted, pinned copies live in `.claude/skills/` (provenance in its README).
    in the graph.
 2. **UI work: `ui-ux-pro-max` for UX rules, not visual direction.** Query
    `python .claude/skills/ui-ux-pro-max/scripts/search.py "<topic>" --domain ux`
-   for accessibility/interaction checks. Keep the market-data-sheet direction
+   for accessibility/interaction checks. Keep the instrument-terminal direction
    and token roles documented at the top of `joefx/static/styles.css` (light
    canvas, ruled tables, one signal accent); do not adopt its generic dark
    dashboard or landing-page recommendations.

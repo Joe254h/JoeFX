@@ -15,7 +15,7 @@
     <header class="masthead">
       <div class="masthead-row">
         <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">JoeFX</span><span id="brand-scope" class="brand-scope">Local research desk · 127.0.0.1</span></div>
-        <span class="desk-identity">Research workspace</span>
+        <span class="desk-identity">Instrument research terminal</span>
         <div class="top-status">
           <span id="stream-status" class="stream-status" data-live="false" role="status" aria-atomic="true" title="Server-Sent Events stream; falls back to polling"><i aria-hidden="true"></i><span class="sr-only">Data stream: </span><span id="stream-status-text">Connecting</span></span>
           <span id="local-status" class="status-label"><i class="status-dot" aria-hidden="true"></i>Connecting</span>
@@ -30,17 +30,17 @@
       </div>
     </header>
     <aside class="desk-sidebar" aria-label="Workspace navigation">
-      <div class="sidebar-caption">Workspace</div>
+      <div class="spine-mark" aria-hidden="true">J<span>FX</span></div>
       <nav id="navigation" aria-label="Main">
-        <button data-view="overview" aria-current="page"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M9 3v18 M9 10h12"/></svg>Overview</button>
-        <button data-view="scanner"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18V7 M8 18V3 M13 18v-8 M18 18V5 M2 21h20"/></svg>Scanner</button>
-        <button data-view="lab"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6 M10 3v6L4 19q-1 2 2 2h12q3 0 2-2l-6-10V3 M7 15h10"/></svg>Strategy lab</button>
-        <button data-view="news"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5"/></svg>News &amp; events</button>
-        <button data-view="agent"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v12H9l-4 4z M9 9h6 M9 13h4"/></svg>Agent</button>
-        <button data-view="risk"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 6-8 9-8-3-8-9V6z M8 12l3 3 5-6"/></svg>Risk &amp; ledger</button>
-        <button data-view="integrations"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5 M16 3v5 M5 8h14v4q0 6-7 6t-7-6z M12 18v4"/></svg>Integrations</button>
+        <button data-view="overview" aria-current="page" title="Overview"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3z M9 3v18 M9 10h12"/></svg><span class="nav-label">Overview</span></button>
+        <button data-view="scanner" title="Scanner"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18V7 M8 18V3 M13 18v-8 M18 18V5 M2 21h20"/></svg><span class="nav-label">Scanner</span></button>
+        <button data-view="lab" title="Strategy lab"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6 M10 3v6L4 19q-1 2 2 2h12q3 0 2-2l-6-10V3 M7 15h10"/></svg><span class="nav-label">Strategy lab</span></button>
+        <button data-view="news" title="News &amp; events"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5"/></svg><span class="nav-label">News &amp; events</span></button>
+        <button data-view="agent" title="Agent"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v12H9l-4 4z M9 9h6 M9 13h4"/></svg><span class="nav-label">Agent</span></button>
+        <button data-view="risk" title="Risk &amp; ledger"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 6-8 9-8-3-8-9V6z M8 12l3 3 5-6"/></svg><span class="nav-label">Risk &amp; ledger</span></button>
+        <button data-view="integrations" title="Integrations"><svg class="nav-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5 M16 3v5 M5 8h14v4q0 6-7 6t-7-6z M12 18v4"/></svg><span class="nav-label">Integrations</span></button>
       </nav>
-      <div class="sidebar-bottom"><strong>Research before execution.</strong><p id="sidebar-scope">Paper simulations and a guarded demo bridge. Local storage; optional AI providers may receive research context.</p><div class="sidebar-library"><span>Datasets loaded</span><strong id="desk-library-count">—</strong></div><span class="sidebar-clock-label">Current UTC time</span><time id="desk-clock">—</time></div>
+      <div class="sidebar-bottom"><span class="sidebar-clock-label">UTC</span><time id="desk-clock">—</time><span id="desk-library-count" class="sr-only">—</span></div>
     </aside>
     <div class="workspace">
       <main id="main-content" tabindex="-1" aria-busy="true">
@@ -51,23 +51,40 @@
         <div id="loading" class="loading-state" role="status"><div class="skeleton"></div><div class="skeleton large"></div><p>Loading the local ledger and research dataset…</p></div>
         <div id="panels" hidden>
           <section id="view-overview" class="view" aria-label="Overview">
-            <section class="desk-brief" aria-label="Research session status">
+            <div class="terminal-workspace">
+              <section class="market-watch" aria-label="Research market watch">
+                <div class="watch-heading"><h2>Market watch</h2><span id="watch-coverage" class="small muted">—</span></div>
+                <label class="watch-search"><span class="sr-only">Find an instrument</span><input id="watch-search" type="search" placeholder="Find instrument…" autocomplete="off"></label>
+                <div class="watch-filters" role="group" aria-label="Watchlist coverage"><button type="button" data-watch-filter="all" aria-pressed="true">All instruments</button><button type="button" data-watch-filter="loaded" aria-pressed="false">With data</button></div>
+                <div class="watch-column-labels"><span>Instrument</span><span>H1 data</span></div>
+                <div id="watch-list" class="watch-list"></div>
+                <p class="watch-footnote">Opening a dataset resets paper replay and disarms the demo route.</p>
+                <section class="desk-brief" aria-label="Research session status">
               <div><span class="brief-label">Active research</span><strong id="desk-instrument">—</strong><p id="desk-data-context">Reading dataset provenance…</p></div>
               <div class="brief-feed"><span class="brief-label">Broker quote</span><strong id="desk-feed-status">Not connected</strong><p id="desk-feed-detail">Connect a terminal to observe bid and ask.</p></div>
               <button class="button secondary" data-open-view="lab" type="button">Manage research data</button>
             </section>
-            <div class="metric-strip">
+              </section>
+              <section class="panel chart-panel"><div class="panel-heading"><div><h2><span id="chart-symbol">—</span> <span class="muted normal">/ H1</span></h2></div><div class="chart-tools" aria-label="Price chart range"><button class="range-button" data-range="60" aria-label="Show last 60 bars" aria-pressed="true">60</button><button class="range-button" data-range="120" aria-label="Show last 120 bars" aria-pressed="false">120</button><button class="range-button" data-range="300" aria-label="Show last 300 bars" aria-pressed="false">300</button><button id="follow-replay" class="range-button" aria-pressed="false">Follow replay</button></div></div><div class="chart-quote"><strong id="latest-price">—</strong><span id="price-change" class="mono small">—</span><span id="chart-unit" class="small muted">—</span></div><div id="price-chart" class="price-chart" role="img" aria-label="Research price chart"></div><div class="chart-legend"><span><i class="legend-candle"></i> Bid OHLC</span><span><i class="legend-line teal"></i> EMA 20</span><span><i class="legend-line gold"></i> EMA 50</span><span class="push-right">Time: UTC</span></div><p id="chart-context" class="chart-caption">Research history and replay cursor are separate.</p><details class="data-disclosure"><summary>Recent OHLC data</summary><div id="ohlc-table" class="table-scroll"></div></details><div class="replay-console"><div class="action-row"><button class="button primary" data-paper="step" type="button">Step one bar</button><button class="button secondary" data-paper="toggle" type="button">Start paper replay</button></div><span id="terminal-replay-mode" class="small muted">Historical replay</span></div><div class="metric-strip">
               <div><span>Paper equity <span class="micro-tag">SIM</span></span><strong id="paper-equity">—</strong><small id="paper-pnl">Simulation, not broker funds</small></div>
               <div><span>Nominal entry budget</span><strong id="risk-budget">—</strong><small id="risk-budget-note">Before stricter account limits</small></div>
               <div><span>Replay progress</span><strong id="replay-progress">—</strong><small id="replay-time">Historical H1 candles</small></div>
               <div><span>Paper exposure</span><strong id="paper-exposure">—</strong><small id="exposure-note">No open simulated positions</small></div>
+            </div></section>
+              <section class="panel decision-panel"><div class="evidence-heading"><h2>Decision trail</h2><span class="small muted">Paper research</span></div><div id="evidence-chain" class="evidence-chain"></div><div class="panel-heading"><div><h2>Replay decision</h2></div><span id="decision-badge" class="tag">WAITING</span></div><div id="decision-content" class="decision-content"></div><div class="panel-divider"></div><h3>Dataset indicators</h3><div id="indicator-grid" class="indicator-grid"></div><details class="indicator-assumptions"><summary>Indicator assumptions</summary><p class="small muted">Closed-bar descriptions of this dataset. Indicators do not establish a trading edge.</p></details></section>
             </div>
-            <div class="overview-grid">
-              <section class="panel chart-panel"><div class="panel-heading"><div><h2><span id="chart-symbol">—</span> <span class="muted normal">/ H1</span></h2></div><div class="chart-tools" aria-label="Price chart range"><button class="range-button" data-range="60" aria-label="Show last 60 bars" aria-pressed="true">60</button><button class="range-button" data-range="120" aria-label="Show last 120 bars" aria-pressed="false">120</button><button class="range-button" data-range="300" aria-label="Show last 300 bars" aria-pressed="false">300</button><button id="follow-replay" class="range-button" aria-pressed="false">Follow replay</button></div></div><div class="chart-quote"><strong id="latest-price">—</strong><span id="price-change" class="mono small">—</span><span id="chart-unit" class="small muted">—</span></div><div id="price-chart" class="price-chart" role="img" aria-label="Research price chart"></div><div class="chart-legend"><span><i class="legend-candle"></i> Bid OHLC</span><span><i class="legend-line teal"></i> EMA 20</span><span><i class="legend-line gold"></i> EMA 50</span><span class="push-right">Time: UTC</span></div><p id="chart-context" class="chart-caption">Research history and replay cursor are separate.</p><details class="data-disclosure"><summary>Recent OHLC data</summary><div id="ohlc-table" class="table-scroll"></div></details></section>
-              <section class="panel decision-panel"><div class="panel-heading"><div><h2>Decision context</h2></div><span id="decision-badge" class="tag">WAITING</span></div><div id="decision-content" class="decision-content"></div><div class="panel-divider"></div><h3>Dataset indicators</h3><div id="indicator-grid" class="indicator-grid"></div><p class="small muted">Closed-bar descriptions of this dataset. Indicators do not establish a trading edge.</p><div class="action-row"><button class="button primary" data-paper="step" type="button">Step one bar</button><button class="button secondary" data-paper="toggle" type="button">Start paper replay</button></div></section>
-            </div>
-            <section class="panel forecast-panel"><div class="panel-heading"><h2>Kronos forecast <span class="muted normal">· research model</span></h2><span id="forecast-status" class="tag">NOT RUN</span></div><div class="forecast-grid"><div class="forecast-output"><div id="forecast-chart" class="forecast-chart" role="img" aria-label="Kronos forecast fan chart"></div><p id="forecast-headline" class="forecast-headline">No forecast yet.</p><div id="forecast-steps" class="table-scroll"></div></div><div class="forecast-controls"><form id="forecast-form" class="form-stack"><div class="form-row"><label>Horizon (H1 bars)<input id="forecast-horizon" type="number" min="1" max="48" step="1" value="24" required></label><label>Sample paths<input id="forecast-samples" type="number" min="2" max="64" step="1" value="16" required></label></div><button id="forecast-run" class="button primary" type="submit">Run forecast</button><button id="forecast-evaluate" class="button secondary" type="button">Check skill vs no-change</button></form><div id="forecast-eval" class="separated"></div><p id="forecast-warning" class="small muted separated"></p><details class="separated"><summary>Set up optional forecasts</summary><p class="small muted">Install the optional engine locally, then evaluate its skill against the no-change baseline.</p><pre id="forecast-setup">See docs/FREE_TOOLS.md for setup.</pre></details></div></div></section>
-            <section class="panel"><div class="panel-heading"><div><h2>Recent activity</h2></div><button class="text-button" data-open-view="risk" type="button">Open full ledger <span aria-hidden="true">↗</span></button></div><div id="recent-activity" class="table-scroll"></div></section>
+            <section class="research-dock" aria-label="Research detail dock">
+              <div class="dock-toolbar"><div role="tablist" aria-label="Research details">
+                <button id="tab-activity" role="tab" aria-controls="dock-activity" aria-selected="true" data-dock="activity" type="button">Activity</button>
+                <button id="tab-paper" role="tab" aria-controls="dock-paper" aria-selected="false" data-dock="paper" tabindex="-1" type="button">Paper trades</button>
+                <button id="tab-events" role="tab" aria-controls="dock-events" aria-selected="false" data-dock="events" tabindex="-1" type="button">Events</button>
+                <button id="tab-forecast" role="tab" aria-controls="dock-forecast" aria-selected="false" data-dock="forecast" tabindex="-1" type="button">Forecasts</button>
+              </div><span class="dock-scope">Research ledger · no order authority</span></div>
+              <div id="dock-activity" class="dock-pane" role="tabpanel" aria-labelledby="tab-activity" tabindex="0"><div id="recent-activity" class="table-scroll"></div><button class="text-button" data-open-view="risk" type="button">Open full ledger</button></div>
+              <div id="dock-paper" class="dock-pane" role="tabpanel" aria-labelledby="tab-paper" tabindex="0" hidden><div id="dock-paper-trades" class="table-scroll"></div></div>
+              <div id="dock-events" class="dock-pane" role="tabpanel" aria-labelledby="tab-events" tabindex="0" hidden><p class="small muted">Imported events only. Coverage is unverified.</p><div id="dock-calendar" class="table-scroll"></div></div>
+              <div id="dock-forecast" class="dock-pane" role="tabpanel" aria-labelledby="tab-forecast" tabindex="0" hidden><section class="panel forecast-panel"><div class="panel-heading"><h2>Kronos forecast <span class="muted normal">· research model</span></h2><span id="forecast-status" class="tag">NOT RUN</span></div><div class="forecast-grid"><div class="forecast-output"><div id="forecast-chart" class="forecast-chart" role="img" aria-label="Kronos forecast fan chart"></div><p id="forecast-headline" class="forecast-headline">No forecast yet.</p><div id="forecast-steps" class="table-scroll"></div></div><div class="forecast-controls"><form id="forecast-form" class="form-stack"><div class="form-row"><label>Horizon (H1 bars)<input id="forecast-horizon" type="number" min="1" max="48" step="1" value="24" required></label><label>Sample paths<input id="forecast-samples" type="number" min="2" max="64" step="1" value="16" required></label></div><button id="forecast-run" class="button primary" type="submit">Run forecast</button><button id="forecast-evaluate" class="button secondary" type="button">Check skill vs no-change</button></form><div id="forecast-eval" class="separated"></div><p id="forecast-warning" class="small muted separated"></p><details class="separated"><summary>Set up optional forecasts</summary><p class="small muted">Install the optional engine locally, then evaluate its skill against the no-change baseline.</p><pre id="forecast-setup">See docs/FREE_TOOLS.md for setup.</pre></details></div></div></section></div>
+            </section>
           </section>
           <section id="view-lab" class="view" aria-label="Strategy lab" hidden>
             <div class="notice subtle"><span class="notice-icon" aria-hidden="true">i</span><p>Test frozen rules after costs. Synthetic results demonstrate software behavior. Changing instrument or strategy starts a fresh paper experiment and disarms the terminal.</p></div>
@@ -105,7 +122,7 @@
             </div>
           </section>
         </div>
-        <footer class="workspace-footer"><span id="footer-scope">Runs on this computer only · paper replay and explicitly armed demo routes · no live-account orders</span><span id="last-sync">Waiting for state</span></footer>
+        <footer class="workspace-footer"><span id="sidebar-scope" class="sr-only">Local storage; optional AI providers may receive research context.</span><span id="footer-scope">Runs on this computer only · paper replay and explicitly armed demo routes · no live-account orders</span><span id="last-sync">Waiting for state</span></footer>
       </main>
     </div>
   </div>

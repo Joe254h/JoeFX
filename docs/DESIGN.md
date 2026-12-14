@@ -1,43 +1,68 @@
-# JoeFX research desk design
+# JoeFX instrument terminal
 
-Updated 13 December 2026. This direction supersedes the original dark-canvas proposal.
+Updated 14 December 2026. This replaces the December 13 dashboard composition.
 
-## Audience and task
+## Product contract
 
-An operator needs to distinguish research history, simulated cash, terminal observations and demo execution permissions while comparing a strategy. The chart and its evidence are the primary content. Navigation, source and freshness should be legible without searching through settings.
+The operator should identify the active instrument, dataset provenance, recorded setup and sizing veto in one desktop viewport. The application is an H1 research terminal. The primary action is to inspect a dataset and step paper replay; a displayed setup never grants broker order authority.
 
-## Visual system
+Targets: 1440x900 desktop and 390x844 mobile, with regression layouts at 320, 768, 1024 and 1440px. At desktop, the price chart must begin within 250px of the top, exceed 600px in width and have at least 280px of plot height. Market Watch sits left of it, and the decision inspector sits right. These are tested in browser_terminal.cjs.
 
-- Workspace: cool slate `#edf1f6`; analytical surfaces: white `#ffffff`.
-- Primary text and actions: navy `#182b43`; supporting text: `#53647b`.
-- Active navigation and stream connection: blue `#285cc4`.
-- Gains and accepted states: green; losses and blocked states: red. The emergency stop retains its dedicated danger role. Status also has text, so color is never the only explanation.
-- Typography: bundled IBM Plex Sans for the interface and figures, IBM Plex Mono for exact prices, time and tabular evidence. No remote fonts or paid UI kit.
-- A 196px navigation rail, a compact masthead and a single dark event tape frame the white research surfaces. Small radii distinguish controls from larger panels. No gradients, decorative shadows or automatic entrance animation.
+## Direction and identity
+
+A narrow burgundy tool spine, white analytical canvas, charcoal type, muted rules and a linked evidence sequence replace the previous large sidebar, summary-card band and stacked chart panels. Bundled IBM Plex Sans and Mono remain; no fonts, icons or UI framework were downloaded.
+
+| Role | Value |
+|---|---|
+| Tool spine | #542738 |
+| Active selection and brand | #763b4e |
+| Analytical surface | #ffffff |
+| Workspace | #f7f8fa |
+| Primary text | #27262c |
+| Secondary text | #62616c |
+| Rules | #dddde3 |
+
+Green/red describe price direction and accepted/blocked states. The emergency stop retains its dedicated red treatment. Color always has a text counterpart. The EMA series use distinct charcoal and ochre strokes.
 
 ```text
-Brand / workspace                       Stream / server / emergency stop
-Terminal quote observation              Actual stream events
-Navigation | Page title                         Dataset provenance
-           | Active research / broker quote age / manage data
-           | Paper equity / risk budget / replay / exposure
-           | Historical price chart             Decision context
-           | Optional forecast and baseline evaluation
-           | Recorded activity
+JoeFX / Instrument research terminal                    Connection / emergency stop
+Actual quote / stream notifications
+--------------------------------------------------------------------------
+Tool | Market Watch | Historical H1 chart                 | Decision trail
+spine| Active pair  | Compact instrument / range controls | Data
+     | Dataset rows | Chart canvas                        | Setup
+     | Source/bars  | Replay controls                     | Sizing
+     | Quote state | Compact paper ledger figures        | Decision
+--------------------------------------------------------------------------
+     | Activity / Paper trades / Events / Forecasts
+     | One selected research panel
+--------------------------------------------------------------------------
+     | Scope and state refresh timestamp
 ```
 
-The previous all-white sheet did not sufficiently separate navigation, research context and results. The revised system uses workspace depth and alignment rather than decorative graphics. The compact figures remain a single strip rather than four oversized independent cards. The research chart is the strongest visual element.
+## Observations behind the choices
 
-## Data and interaction
+The official cTrader layout guide separates Market Watch, charts, symbol context and activity. TradingView's published illustration gives the chart nearly all of the working surface. QuantConnect's result documentation connects charts with trades, logs and evaluation evidence. The December 13 reference review records the sources. These are workflow references; JoeFX does not copy their branding or claim their capabilities.
 
-The page shows active instrument, H1 timeframe, bar count, source and final dataset timestamp. Historical candles remain historical when the application stream is connected. The stream label says **Streaming**, not a claim that the price chart is live.
+JoeFX's own distinguishing element is the **Decision trail**: Data, Setup, Sizing and Decision. Its four stages expose recorded evidence through native disclosure controls. Synthetic input, missing evaluation, a hold, a minimum-lot veto, paper eligibility and a latched stop have distinct truthful states. It never invents confidence or a trade recommendation.
 
-The quote summary distinguishes not connected, recent quote, stale quote and an unverified timestamp. Freshness updates locally each second while visible, respects a stricter configured limit and never exceeds the native 15-second ceiling. This is a browser observation; server risk checks remain authoritative. The UTC clock is a quiet time element, not a constantly announced live region.
+## Interaction
 
-Manage research data opens the real Strategy lab. All existing import, replay, scanner, backtest, risk and integration controls retain their actual handlers. No invented market activity, confidence score or profit figure is introduced. Empty optional forecast charts collapse; setup commands sit inside a disclosure instead of occupying the main message.
+Market Watch shows all registered instruments with actual loaded-source and bar coverage. It does not display made-up prices for unloaded instruments. The active instrument is pinned. Search and a loaded-only filter support quick selection. Opening another loaded dataset uses the existing API and clearly resets paper replay/disarms demo; keyboard focus returns to the selected row. An unloaded instrument opens CSV import controls without making an API mutation.
 
-On smaller screens the rail becomes a scrollable navigation row, analytical columns stack, tables scroll inside their labelled regions and controls remain keyboard accessible. Focus outlines and reduced-motion preferences remain supported. Source text is rendered literally.
+The bottom dock contains Activity, Paper trades, Events and Forecasts. It has proper tab/tabpanel relationships, one selected tab and roving keyboard focus with Left/Right/Home/End. The forecast chart redraws when exposed. Empty ledgers and missing calendar coverage remain explicit. Indicator assumptions and optional-model setup sit inside disclosures.
 
-## Verification
+The narrow layout puts the chart first, then the decision inspector and a bounded scrollable watchlist. Native focus, text labels, reduced motion and horizontally scrollable table regions remain available. Broker connection, quote freshness and historical source remain separate.
 
-Test all seven views at 320, 768, 1024 and 1440px. Use the existing browser workflow suite, the read-only broker fixtures and the desk freshness checks. Inspect actual screenshots after automated checks; axe scans cover only automated accessibility rules, not a complete accessibility audit. Current evidence and remaining limits are in DECEMBER_REPORT.md.
+## Content states
+
+- Loading: stable loading surface until state arrives; no invented prices.
+- Empty: searchable watchlist has a clear no-results state and recovery through clearing the query/filter.
+- Error: failed state reads expose the real Retry connection control.
+- Partial: research remains useful with missing datasets and a disconnected terminal.
+- Success: imported/activated research displays the actual instrument, reset paper state and an explicit confirmation.
+- Permission: disconnected demo arming remains disabled; no new authority route was added.
+
+## Validation
+
+browser_terminal.cjs tests geometry, pinned selection, filtering, dock keyboard behavior, literal risk reasons, empty/loading/error states, partial data and permission controls with browser-only fixtures and no POSTs. browser_watch.cjs tests actual keyboard dataset activation against isolated local data. browser_smoke.cjs and its observation mode verify the broader workflows and WCAG-tag rules. The final evidence record and screenshots accompany TERMINAL_REBUILD_REPORT.md.
