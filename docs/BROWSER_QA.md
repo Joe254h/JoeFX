@@ -1,5 +1,23 @@
 # Browser validation — 19 November 2026
 
+## Latest interface checks: 14 December 2026
+
+The instrument terminal passed 18 existing browser workflow groups and 11
+read-only broker-fixture groups. All seven views fit the four regression widths;
+seven normal and fourteen fixture axe scans returned zero WCAG-tag violations.
+`tests/browser_terminal.cjs` adds nine browser-only fixture groups for chart
+geometry, pinned selection, search, keyboard dock controls, risk-veto text,
+import navigation, mobile layout, loading/error states and broker permissions.
+It makes no API mutations. `tests/browser_watch.cjs` separately verifies real
+dataset switching, reset/disarm behavior and keyboard focus on isolated data.
+`tests/terminal_evidence.cjs` checks eight recorded-evidence assertions.
+
+Use `JOEFX_BROWSER_ARTIFACTS` for terminal screenshots and results. The target
+viewports for visual review are 1440x900 and 390x844. See
+`TERMINAL_REBUILD_REPORT.md` and `DESIGN.md` for scope and current evidence.
+
+## Historical validation
+
 The original six-view dashboard was exercised against an isolated SQLite data directory, with no broker connection or credentials. Microsoft Edge 157.0.4341.60 ran headlessly through Playwright 1.62.1; axe-core 4.11.0 supplied automated accessibility checks. Node is a development dependency only. The delivered web application uses local ES modules, CSS and SVG without a build step, external fonts, CDN or analytics.
 
 ## Results

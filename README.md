@@ -2,7 +2,15 @@
 
 An original, free, local trading research workbench for **30 instruments** — all 28 major and minor forex pairs of EUR, GBP, AUD, NZD, USD, CAD, CHF and JPY, plus spot gold (XAUUSD) and silver (XAGUSD) — with a multi-instrument scanner, a bounded supervisory agent, a cost-aware strategy lab, paper replay, live streaming updates, source-linked news tools, and a guarded MT4/MT5 **demo** bridge for EURUSD and XAUUSD.
 
-![JoeFX overview](docs/screenshots/overview-desktop.png)
+![JoeFX instrument terminal](docs/screenshots/terminal-desktop.png)
+
+### Instrument terminal — 14 December
+
+The primary workspace now connects Market Watch, a dominant historical chart,
+the recorded Decision trail and a tabbed research dock. Opening a dataset keeps
+its paper-reset/demo-disarm behavior explicit. See the
+[terminal rebuild report](docs/TERMINAL_REBUILD_REPORT.md) for current checks
+and the [design contract](docs/DESIGN.md) for the intended workflow.
 
 ### December research-desk update
 

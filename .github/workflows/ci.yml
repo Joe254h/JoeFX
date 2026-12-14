@@ -104,6 +104,7 @@ jobs:
       - run: for f in joefx/static/*.js tests/*.cjs; do node --check "$f"; done
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node tests/desk_status.cjs
+      - run: node tests/terminal_evidence.cjs
       - run: npx playwright install --with-deps chromium
       - name: Start JoeFX on isolated data
         run: |
@@ -115,6 +116,13 @@ jobs:
           JOEFX_BROWSER_CHANNEL: chromium
           JOEFX_BROWSER_ARTIFACTS: ${{ runner.temp }}/browser
       - run: node tests/browser_desk.cjs
+        env:
+          JOEFX_BROWSER_CHANNEL: chromium
+      - run: node tests/browser_terminal.cjs
+        env:
+          JOEFX_BROWSER_CHANNEL: chromium
+          JOEFX_BROWSER_ARTIFACTS: ${{ runner.temp }}/terminal
+      - run: node tests/browser_watch.cjs
         env:
           JOEFX_BROWSER_CHANNEL: chromium
       - name: Multi-tab check on fresh data (one shared stream; stop works from any tab)
@@ -130,6 +138,7 @@ jobs:
           name: browser-artifacts
           path: |
             ${{ runner.temp }}/browser
+            ${{ runner.temp }}/terminal
             ${{ runner.temp }}/server.log
 
   mcp:

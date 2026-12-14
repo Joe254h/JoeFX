@@ -7,7 +7,7 @@ function svgNode(name, attrs = {}, content = '') {
   return element;
 }
 // Roles: up/down = candle direction only; ema20/ema50 = series only; cursor = live replay position.
-const colors = {grid:'#e5eaf1', muted:'#617187', text:'#182b43', up:'#0a7a4a', down:'#c42b3b', ema20:'#182b43', ema50:'#3567b8', cursor:'#285cc4', fill:'#edf1f6', label:'#182b43', labelText:'#ffffff'};
+const colors = {grid:'#e8e7eb', muted:'#686570', text:'#302a32', up:'#0a7a4a', down:'#c42b3b', ema20:'#4b3e49', ema50:'#a27429', cursor:'#763b4e', fill:'#f0edf0', label:'#4c2937', labelText:'#ffffff'};
 const MONO = "'IBM Plex Mono',ui-monospace,Consolas,monospace";
 function frame(target, height, label) {
   const width = Math.max(220, target.clientWidth), svg = svgNode('svg', {viewBox:`0 0 ${width} ${height}`, 'aria-hidden':'true'});

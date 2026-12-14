@@ -2,6 +2,7 @@ import {$,node,text,number,money,feedback} from './ui.js';
 import {renderState,renderNews,renderRisk,renderBridge,renderAgentResponse,renderScanner,instrumentOption} from './views.js';
 import {priceChart,equityChart,forecastChart} from './charts.js';
 import {renderDesk,renderClock} from './desk.js';
+import {renderTerminal,renderWatch,setWatchFilter,selectDock} from './terminal.js';
 
 let state=null,csrf='',hosted=false,range=60,follow=false,requestSerial=0,actionBusy=false,activeView='overview',lastScan=null;
 renderClock();
@@ -43,6 +44,7 @@ async function refresh() {
   const previous=state?.market.symbol;state=data;lastRefreshAt=Date.now();
   renderState(state,range,follow,previous);renderScanner(state,lastScan);
   renderDesk(state);
+  renderTerminal(state);
   $('#loading').hidden=true;$('#panels').hidden=false;$('#main-content').setAttribute('aria-busy','false');$('#connection-error').hidden=true;
   redrawCharts();
 }
@@ -68,6 +70,7 @@ function showView(key,focus=true) {
   if(!(key in views))key='overview';
   if(key!==activeView)$('#feedback').hidden=true; // a result belongs to the view that produced it
   activeView=key;
+  document.body.dataset.view=key;
   for(const [name] of Object.entries(views))document.getElementById(`view-${name}`).hidden=name!==key;
   for(const button of document.querySelectorAll('[data-view]')) {if(button.dataset.view===key)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
   text('page-title',views[key][0]);text('page-description',views[key][1]);text('breadcrumb',key==='overview'?'Overview':views[key][0]);
@@ -78,6 +81,27 @@ function showView(key,focus=true) {
 for(const button of document.querySelectorAll('[data-view],[data-open-view]'))button.addEventListener('click',()=>{const key=button.dataset.view||button.dataset.openView;location.hash=key;showView(key);});
 window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
 showView(location.hash.slice(1)||'overview',false);
+$('#watch-search').addEventListener('input',()=>{if(state)renderWatch(state);});
+for(const button of document.querySelectorAll('[data-watch-filter]'))button.addEventListener('click',()=>{if(state)setWatchFilter(button.dataset.watchFilter,state);});
+$('#watch-list').addEventListener('click',event=>{
+  const button=event.target.closest('[data-watch-open],[data-watch-import]');if(!button||!state)return;
+  if(button.dataset.watchImport){
+    location.hash='lab';showView('lab');$('#csv-symbol').value=button.dataset.watchImport;
+    feedback(`Choose a CSV for ${button.dataset.watchImport}. No research dataset has been changed.`);$('#csv-file').focus();return;
+  }
+  if(button.dataset.watchOpen===state.market.symbol)return;
+  const symbol=button.dataset.watchOpen;
+  perform(button,()=>api('/api/market/activate',{symbol}),result=>`${result.symbol} research opened. Paper replay reset; demo route disarmed.`)
+    .then(result=>{if(result)[...document.querySelectorAll('[data-watch-open]')].find(row=>row.dataset.watchOpen===symbol)?.focus({preventScroll:true});});
+});
+const dockTabs=[...document.querySelectorAll('[data-dock]')];
+for(const button of dockTabs){
+  button.addEventListener('click',()=>{selectDock(button.dataset.dock);redrawCharts();});
+  button.addEventListener('keydown',event=>{
+    const index=dockTabs.indexOf(button),next={ArrowRight:(index+1)%dockTabs.length,ArrowLeft:(index+dockTabs.length-1)%dockTabs.length,Home:0,End:dockTabs.length-1}[event.key];
+    if(next===undefined)return;event.preventDefault();selectDock(dockTabs[next].dataset.dock,true);redrawCharts();
+  });
+}
 for(const button of document.querySelectorAll('[data-range]'))button.addEventListener('click',()=>{
   range=Number(button.dataset.range);for(const item of document.querySelectorAll('[data-range]'))item.setAttribute('aria-pressed',String(item===button));redrawCharts();
 });
